@@ -1,0 +1,134 @@
+{
+ "format": "jsonl shards, one Q&A object per line; .gz mirrors are gzip of same shard",
+ "shards": [
+  {
+   "file": "imported/commonsenseqa-000.jsonl",
+   "rows": 5513,
+   "bytes": 1399854,
+   "sha256": "78b4ce13128c22f47a93ac6725e67cd1e6954dc0dd526dce50e083069f8fd01e",
+   "gz_file": "imported/commonsenseqa-000.jsonl.gz",
+   "gz_bytes": 320505,
+   "gz_sha256": "e3d1019d66f253670d8cbcd12e7f34c7386bcf26c93b5d36f710974010f8438c"
+  },
+  {
+   "file": "imported/commonsenseqa-001.jsonl",
+   "rows": 4100,
+   "bytes": 1037042,
+   "sha256": "548cbf995e14c94ad4152c2e8b385ff7424c7bfdffde40655f9cda816141bca0",
+   "gz_file": "imported/commonsenseqa-001.jsonl.gz",
+   "gz_bytes": 237972,
+   "gz_sha256": "4e495228e5013ade95222e67fc2905d6ed890d96655c75a01ccbc3a240c6628a"
+  },
+  {
+   "file": "imported/dolly-000.jsonl",
+   "rows": 2572,
+   "bytes": 1399791,
+   "sha256": "80a98e09a4ee65d37db3ba382c5f4d405bf2201a37bf83df7aa2e7d8c63482b9",
+   "gz_file": "imported/dolly-000.jsonl.gz",
+   "gz_bytes": 434910,
+   "gz_sha256": "00a7302f949fc7052480c022869107e2a92daaa17270318432d61cda9ee85940"
+  },
+  {
+   "file": "imported/dolly-001.jsonl",
+   "rows": 2615,
+   "bytes": 1399717,
+   "sha256": "38c1d95fc5347a555fc31aa3056fb81e768768ba22784f79f8f2a75f7000d2e5",
+   "gz_file": "imported/dolly-001.jsonl.gz",
+   "gz_bytes": 435106,
+   "gz_sha256": "0252bb7fda6e3e828e0569b289bd15278f99112e451807a2494e28c15449ad5d"
+  },
+  {
+   "file": "imported/dolly-002.jsonl",
+   "rows": 736,
+   "bytes": 400344,
+   "sha256": "b36724b2d01439578129e548af9ca66564daebe3b506fc475588e9c6e16189c6",
+   "gz_file": "imported/dolly-002.jsonl.gz",
+   "gz_bytes": 125029,
+   "gz_sha256": "33855057cff0113fb3b4c4c7d5e671eb97a181943f9eac5afced775415187ab5"
+  },
+  {
+   "file": "imported/gsm8k-000.jsonl",
+   "rows": 2279,
+   "bytes": 1399828,
+   "sha256": "4386eb0e697c3e6f0b5c2b6a73a9457c25d5ee25fe544f2b18e7da940e54f4b9",
+   "gz_file": "imported/gsm8k-000.jsonl.gz",
+   "gz_bytes": 374347,
+   "gz_sha256": "efc79e929004f0a484e869668187ccd833abb908f2e059896128c41ef0ca469f"
+  },
+  {
+   "file": "imported/gsm8k-001.jsonl",
+   "rows": 2277,
+   "bytes": 1399733,
+   "sha256": "5ad5c253a219f275c5dd47742d0c5b9949af00c80eaabecb3f36d6d20089ea90",
+   "gz_file": "imported/gsm8k-001.jsonl.gz",
+   "gz_bytes": 375442,
+   "gz_sha256": "1a7a5ea583f6a37afaaf4b48552768e1aad16326d994a32d3941b578ece52f0c"
+  },
+  {
+   "file": "imported/gsm8k-002.jsonl",
+   "rows": 645,
+   "bytes": 400304,
+   "sha256": "82ab81679a0066bd66fa31f6cc203ed3bdc491d6a0fbec7f1916d73e8efe793f",
+   "gz_file": "imported/gsm8k-002.jsonl.gz",
+   "gz_bytes": 108704,
+   "gz_sha256": "5f00f864e78f1ebfb83f3488f696c08b2e1ac4bf980896370eb154c415c734a0"
+  },
+  {
+   "file": "imported/oasst1-000.jsonl",
+   "rows": 1358,
+   "bytes": 1399060,
+   "sha256": "51e03b021128b1433b44d272c2d40a7b42ca7d2a2b30faa37a4bb1d95fc24d23",
+   "gz_file": "imported/oasst1-000.jsonl.gz",
+   "gz_bytes": 461653,
+   "gz_sha256": "06d97abd4e69e30f0f1f42705c12c544b220cc72a3974cb5535a29787810e1e7"
+  },
+  {
+   "file": "imported/oasst1-001.jsonl",
+   "rows": 1123,
+   "bytes": 1199062,
+   "sha256": "0bc20aaebeda73a739994ad8f6706bbce764d378814e138c1a434f41820e68a9",
+   "gz_file": "imported/oasst1-001.jsonl.gz",
+   "gz_bytes": 396573,
+   "gz_sha256": "d1a06e3c8e5105a5061cbc34c4bd9393d8b91a5448824e324e84b2dee2f74dc6"
+  },
+  {
+   "file": "imported/oasst2-000.jsonl",
+   "rows": 1341,
+   "bytes": 1399178,
+   "sha256": "138c33e9c2b40ec0e67a9c7825a6d34e9abaab4a66c8092e5e981d4ff8ce2517",
+   "gz_file": "imported/oasst2-000.jsonl.gz",
+   "gz_bytes": 465509,
+   "gz_sha256": "2cc87f371ae8df086b12c87f96a3373b6676e715894436791bc5211d72f09699"
+  },
+  {
+   "file": "imported/oasst2-001.jsonl",
+   "rows": 1162,
+   "bytes": 1200700,
+   "sha256": "862cf738804a2c5ecec691143e60b37f7564d3ec99d0bfe66217344f2f660393",
+   "gz_file": "imported/oasst2-001.jsonl.gz",
+   "gz_bytes": 396397,
+   "gz_sha256": "fc7ecf8a6923aedd46728d10050dddcbbeb66f69bdcc1a216883a79a5e98565d"
+  },
+  {
+   "file": "imported/smoltalk-000.jsonl",
+   "rows": 797,
+   "bytes": 1399485,
+   "sha256": "620981fe0b23e21fc011a7bf31c9e99257126db91b359fa4fda8b7cc3ac917b1",
+   "gz_file": "imported/smoltalk-000.jsonl.gz",
+   "gz_bytes": 452413,
+   "gz_sha256": "d0731b26abea391e4ba00b2678178e94cb220f5d7f0636fa7881174c2b0131b2"
+  },
+  {
+   "file": "imported/smoltalk-001.jsonl",
+   "rows": 679,
+   "bytes": 1198663,
+   "sha256": "ea7457445d18dbe986b4e69d87c7bc51514bd6569d5e6c449fa82d9ca09f3509",
+   "gz_file": "imported/smoltalk-001.jsonl.gz",
+   "gz_bytes": 388148,
+   "gz_sha256": "bbaa829fc8d9cf2df7f1f5dc4687ee7121cfcf3d850eb3b3d5f9feb09a732271"
+  }
+ ],
+ "total_rows": 27197,
+ "total_bytes": 16632761,
+ "total_gz_bytes": 4972708
+}

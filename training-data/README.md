@@ -21,3 +21,9 @@ MIT, same as the Atlas repo. Use it, fork it, train on it — keep the credit.
   words/numbers (scoring substrings).
 - Dictionary definitions in Atlas come from Princeton WordNet (see repo
   README attribution) and are not duplicated here.
+
+## Imported open datasets (`imported/`)
+27,197 curated Q&A rows from Dolly 15k, OpenAssistant oasst1/oasst2,
+CommonsenseQA, GSM8K, and SmolTalk (Apache sub-set) — sharded jsonl,
+licenses/attribution/full-dataset links in `SOURCES.md`, counts and
+hashes in `manifest.json`, gzip helper in `decompress.py`.
