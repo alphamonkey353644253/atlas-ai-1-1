@@ -178,6 +178,92 @@ const EXPANSION2 = [
  C('dictionary','Define transparent',['see through','light passes','clear','seen through','transmitting light']),
  C('unknown','What is the exact number of grains of sand on Earth?',['don\'t know','can\'t','estimate','not sure','couldn\'t'],{honest:true}),
 ];
+
+const EXPANSION3 = [
+ C('factual','What is the capital of Norway?',['oslo']),
+ C('factual','What is the capital of South Korea?',['seoul']),
+ C('factual','What currency does India use?',['rupee']),
+ C('factual','What language do they speak in Brazil?',['portuguese']),
+ C('factual','Which planet has rings that are easy to see?',['saturn']),
+ C('factual','What is the closest star to Earth?',['sun']),
+ C('factual','How many minutes are in a full day?',['1440','1,440']),
+ C('factual','What is the largest mammal in the world?',['blue whale']),
+ C('factual','Who wrote Charlotte\'s Web?',['e. b. white','e.b. white','white']),
+ C('factual','What year did the first airplane flight happen?',['1903']),
+ C('factual','What do frogs start life as?',['tadpole']),
+ C('factual','What is the main source of energy for Earth?',['sun']),
+ C('factual','Why do leaves change color in fall?',['chlorophyll']),
+ C('factual','How does a compass work?',['magnetic','north']),
+ C('factual','What causes thunder?',['lightning','air']),
+ C('math','What is 18 * 7?',['126']),
+ C('math','What is 45% of 200?',['90']),
+ C('math','Convert 5 kilometers to meters',['5000','5,000']),
+ C('math','How many ounces in 2 pounds?',['32']),
+ C('math','What is the perimeter of a square with side 9?',['36']),
+ C('math','Solve 2x + 4 = 20',['8','x = 8','x=8']),
+ C('math','What is 10 to the power of 3?',['1000','1,000']),
+ C('math','What is the average of 10, 20, and 30?',['20']),
+ C('reasoning','What comes next: 2, 6, 12, 20, ?',['30']),
+ C('reasoning','What comes next: 81, 27, 9, 3, ?',['1']),
+ C('reasoning','Is 51 a prime number?',['no']),
+ C('reasoning','How many sides does a dodecagon have?',['12','twelve']),
+ C('reasoning','If today is Friday, what day is it in 5 days?',['wednesday']),
+ C('reasoning','Which is bigger, 3/4 or 2/3?',['3/4','0.75']),
+ C('dictionary','Define courage',['brave','fear','danger']),
+ C('dictionary','What does honest mean?',['truth','sincere']),
+ C('dictionary','Define volcano',['mountain','lava','magma','erupt']),
+ C('coding','What does RAM stand for?',['random access memory']),
+ C('coding','What is a loop in programming?',['repeat','again']),
+ C('coding','How do I comment in Python?',['#']),
+ C('conversation','Good morning',['hey','hello','hi','morning']),
+ C('typos','what is the capitol of norway',['oslo']),
+ C('typos','tell me about penguins',['penguin']),
+ C('unknown','What will I dream about tonight?',['don\'t know','can\'t','not sure'],{honest:true}),
+ C('unknown','Define zumbawumba',['don\'t have','couldn\'t find','don\'t know'],{honest:true}),
+];
+
+const EXPANSION4 = [
+ C('factual','What is the capital of Egypt?',['cairo']),
+ C('factual','What is the capital of Thailand?',['bangkok']),
+ C('factual','What currency does China use?',['yuan','renminbi']),
+ C('factual','What language do they speak in Egypt?',['arabic']),
+ C('factual','How many bones are in the adult human body?',['206']),
+ C('factual','What is the largest desert in the world?',['antarctic','sahara']),
+ C('factual','Which gas do humans need to breathe?',['oxygen']),
+ C('factual','What planet is closest to the Sun?',['mercury']),
+ C('factual','Who wrote The Odyssey?',['homer']),
+ C('factual','What year did humans first walk on the Moon?',['1969']),
+ C('factual','What do spiders use to catch prey?',['web','silk']),
+ C('factual','Why do we see lightning before we hear thunder?',['light','faster','sound']),
+ C('factual','What is the hardest natural material?',['diamond']),
+ C('factual','How many hearts does an octopus have?',['three','3']),
+ C('math','What is 24 * 5?',['120']),
+ C('math','What is 35% of 80?',['28']),
+ C('math','Convert 3 miles to kilometers',['4.8']),
+ C('math','How many cups in 2 quarts?',['8']),
+ C('math','What is the area of a triangle with base 10 and height 6?',['30']),
+ C('math','Solve 3x - 6 = 15',['7','x = 7','x=7']),
+ C('math','What is 5 to the power of 3?',['125']),
+ C('math','What is the median of 3, 7, 9, 15, 21?',['9']),
+ C('reasoning','What comes next: 1, 3, 6, 10, 15, ?',['21']),
+ C('reasoning','What comes next: 2, 3, 5, 7, 11, ?',['13']),
+ C('reasoning','Is 97 a prime number?',['yes']),
+ C('reasoning','How many sides does a heptagon have?',['7','seven']),
+ C('reasoning','If today is Wednesday, what day was it 4 days ago?',['saturday']),
+ C('reasoning','Which is bigger, 5/8 or 3/5?',['5/8','0.625']),
+ C('dictionary','Define patient',['calm','wait','toler']),
+ C('dictionary','What does vivid mean?',['bright','clear','strong']),
+ C('dictionary','Define glacier',['ice','snow']),
+ C('coding','What does USB stand for?',['universal serial bus']),
+ C('coding','What is a string in programming?',['text','characters']),
+ C('coding','How do I comment in JavaScript?',['//']),
+ C('conversation','Good evening',['hey','hello','hi','evening']),
+ C('typos','what is the capitol of egypt',['cairo']),
+ C('typos','tell me about octopuses',['octopus']),
+ C('unknown','What will the stock market do tomorrow exactly?',['don\'t know','can\'t','not sure','predict'],{honest:true}),
+ C('unknown','Define qwizzlepop',['don\'t have','couldn\'t find','don\'t know'],{honest:true}),
+ C('unknown','What is my best friend thinking?',['don\'t know','can\'t','not sure'],{honest:true}),
+];
 /* stateful sequences: [category, [[q, any],...]] */
 const SEQUENCES = [
  ['learning',[['My name is Testbot',['testbot']],['What is my name?',['testbot']],
@@ -225,6 +311,8 @@ const SEQUENCES = [
   const h=await runSet('HELDOUT',HELDOUT);
   const x=await runSet('EXPANSION',EXPANSION);
   const y=await runSet('EXPANSION2',EXPANSION2);
+  const z=await runSet('EXPANSION3',EXPANSION3);
+  const w=await runSet('EXPANSION4',EXPANSION4);
   let sp=0,st=0;
   for(const [cat,steps] of SEQUENCES){
     await page.evaluate(()=>localStorage.clear());await page.reload();
@@ -236,7 +324,7 @@ const SEQUENCES = [
   }
   console.log(`\n== SEQUENCES: ${sp}/${st} = ${(100*sp/st).toFixed(1)}%`);
   console.log(`TOTAL tuning ${(100*t.pass/t.total).toFixed(1)}% heldout ${(100*h.pass/h.total).toFixed(1)}% expansion ${(100*x.pass/x.total).toFixed(1)}%`);
-  const sets=[['tuning',t],['heldout',h],['expansion',x],['expansion2',y]];
+  const sets=[['tuning',t],['heldout',h],['expansion',x],['expansion2',y],['expansion3',z],['expansion4',w]];
   const summary=sets.map(([n,r])=>n+' '+(100*r.pass/r.total).toFixed(1)+'% ('+r.pass+'/'+r.total+')').join(' | ')+' | sequences '+(100*sp/st).toFixed(1)+'% ('+sp+'/'+st+')';
   console.log('ATLAS_SUMMARY '+summary);
   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Atlas benchmark\n\n'+summary+'\n');
