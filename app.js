@@ -167,8 +167,104 @@ function findEntry(query) {
   return bestScore <= Math.max(1, Math.floor(q.length / 5)) ? best : null;
 }
 
+
+/* ---------- unknown-question log (local only, never auto-sent) ----------
+   Everything Atlas can't answer is recorded on this device so it can
+   be added in the next update: Settings lists them, export includes
+   them, Charlie can send the export to Jarvis to fold into the KB. */
+const UNKNOWN_KEY = 'atlasUnknownQuestionsV1';
+function unknownQuestions() {
+  try { const v = JSON.parse(localStorage.getItem(UNKNOWN_KEY) || '[]');
+        return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function logUnknown(question) {
+  try {
+    const q = String(question || '').trim().slice(0, 300);
+    if (!q) return;
+    const list = unknownQuestions();
+    const key = norm(q);
+    const hit = list.find(u => norm(u.q) === key);
+    if (hit) { hit.count = (hit.count || 1) + 1; hit.last = Date.now(); }
+    else list.push({ q, count: 1, first: Date.now(), last: Date.now() });
+    localStorage.setItem(UNKNOWN_KEY, JSON.stringify(list.slice(-500)));
+  } catch (e) {}
+}
+
 /* ---------- safe math ---------- */
 function tryMath(text) {
+  const raw = String(text).toLowerCase().replace(/[?]/g, '').trim();
+  const num = x => { const v = parseFloat(x); return isFinite(v) ? v : null; };
+  const fmt = v => `That's ${Number.isInteger(v) ? v : Math.round(v * 1e10) / 1e10}.`;
+  let mm;
+  if ((mm = raw.match(/(?:what is\s+)?(-?[\d.]+)\s*(?:%|percent)\s+of\s+(-?[\d.]+)/))) return fmt(num(mm[1]) / 100 * num(mm[2]));
+  if ((mm = raw.match(/square root of\s+(-?[\d.]+)/))) return num(mm[1]) < 0 ? 'Negative numbers have no real square root.' : fmt(Math.sqrt(num(mm[1])));
+  if ((mm = raw.match(/cube root of\s+(-?[\d.]+)/))) return fmt(Math.cbrt(num(mm[1])));
+  if ((mm = raw.match(/(?:what is\s+)?(-?[\d.]+)\s+squared/))) return fmt(num(mm[1]) ** 2);
+  if ((mm = raw.match(/(?:what is\s+)?(-?[\d.]+)\s+cubed/)) || (mm = raw.match(/cube of\s+(-?[\d.]+)/))) return fmt(num(mm[1]) ** 3);
+  if ((mm = raw.match(/half of\s+(-?[\d.]+)/))) return fmt(num(mm[1]) / 2);
+  if ((mm = raw.match(/double\s+(-?[\d.]+)/))) return fmt(num(mm[1]) * 2);
+  if ((mm = raw.match(/triple\s+(-?[\d.]+)/))) return fmt(num(mm[1]) * 3);
+  if ((mm = raw.match(/(\d+)\s*(?:!|factorial)/)) && /factorial|!/.test(raw)) {
+    let f = 1; for (let i = 2; i <= Math.min(170, +mm[1]); i++) f *= i; return fmt(f); }
+
+  if ((mm = raw.match(/(-?[\d.]+)\s*(?:degrees?\s*)?(celsius|fahrenheit)\s+to\s+(celsius|fahrenheit)/))) {
+    const v = num(mm[1]);
+    return fmt(mm[2] === 'celsius' ? v * 9/5 + 32 : (v - 32) * 5/9) + ` That's in ${cap(mm[3])}.`; }
+  const LEN = { millimeter:0.001, centimeter:0.01, meter:1, kilometer:1000, inch:0.0254, inche:0.0254, foot:0.3048, feet:0.3048, yard:0.9144, mile:1609.344 };
+  if ((mm = raw.match(/how many (\w+) (?:are )?(?:in|is in) ([\d.]+) (\w+)/)) && LEN[mm[1].replace(/s$/,'')] && LEN[mm[3].replace(/s$/,'')])
+    return fmt(num(mm[2]) * LEN[mm[3].replace(/s$/,'')] / LEN[mm[1].replace(/s$/,'')]);
+  if ((mm = raw.match(/(median|mode|range) of ([\d., and-]+)/))) {
+    const seq = mm[2].split(/[,\s]+/).filter(x=>x&&x!=='and').map(Number).filter(isFinite).sort((a,b)=>a-b);
+    if (seq.length) {
+      if (mm[1]==='range') return fmt(seq[seq.length-1]-seq[0]) + ' (' + fmt(seq[seq.length-1]) + ' \u2212 ' + fmt(seq[0]) + ').';
+      if (mm[1]==='mode') { const c={}; seq.forEach(v=>c[v]=(c[v]||0)+1);
+        const best=Math.max(...Object.values(c));
+        return best<2 ? 'There is no mode \u2014 every value appears once.'
+          : Object.keys(c).filter(k=>c[k]===best).join(', ') + ' (appears ' + best + ' times).'; }
+      const mid = Math.floor(seq.length/2);
+      return fmt(seq.length%2 ? seq[mid] : (seq[mid-1]+seq[mid])/2) + ' (middle of the sorted list).'; } }
+  if ((mm = raw.match(/area of a triangle with base ([\d.]+) and height ([\d.]+)/)))
+    return fmt(num(mm[1]) * num(mm[2]) / 2) + ' square units (\u00bd \u00d7 base \u00d7 height).';
+  if ((mm = raw.match(/average of ([\d., and]+)/))) {
+    const seq = mm[1].split(/[,\s]+/).filter(x=>x&&x!=='and').map(Number).filter(isFinite);
+    if (seq.length) return fmt(seq.reduce((a,b)=>a+b,0) / seq.length); }
+  if ((mm = raw.match(/(-?[\d.]+) to the power of (-?[\d.]+)/))) return fmt(num(mm[1]) ** num(mm[2]));
+  if ((mm = raw.match(/solve (-?[\d.]+)x\s*([+-])\s*([\d.]+)\s*=\s*(-?[\d.]+)/)))
+    return `x = ${fmt((num(mm[4]) + (mm[2] === '+' ? -num(mm[3]) : num(mm[3]))) / num(mm[1]))}.`;
+  if ((mm = raw.match(/solve (-?[\d.]+)x\s*=\s*(-?[\d.]+)/)))
+    return `x = ${fmt(num(mm[2]) / num(mm[1]))}.`;
+  if ((mm = raw.match(/solve x\s*([+-])\s*([\d.]+)\s*=\s*(-?[\d.]+)/)))
+    return `x = ${fmt(mm[1] === '+' ? num(mm[3]) - num(mm[2]) : num(mm[3]) + num(mm[2]))}.`;
+  if ((mm = raw.match(/perimeter of a square with side ([\d.]+)/)))
+    return fmt(4 * num(mm[1])) + ' (4 × ' + mm[1] + ').';
+  if ((mm = raw.match(/area of a square with side ([\d.]+)/)))
+    return fmt(num(mm[1]) * num(mm[1])) + ' square units.';
+  if ((mm = raw.match(/area of a circle with radius ([\d.]+)/)))
+    return fmt(Math.PI * num(mm[1]) * num(mm[1])) + ' square units (π × r²).';
+  if ((mm = raw.match(/circumference of a circle with radius ([\d.]+)/)))
+    return fmt(2 * Math.PI * num(mm[1])) + ' units (2 × π × r).';
+  const WT = { ounce:0.0283495, pound:0.453592, gram:0.001, kilogram:1, kg:1, ton:907.185 };
+  const conv = (v, from, to) => {
+    const tables = [LEN, WT, { second:1, minute:60, hour:3600, day:86400, week:604800, year:31557600 },
+      { teaspoon:0.00492892, tablespoon:0.0147868, cup:0.236588, pint:0.473176, quart:0.946353, gallon:3.78541, liter:1, litre:1, milliliter:0.001 }];
+    for (const tb of tables) if (tb[from] && tb[to]) return v * tb[from] / tb[to];
+    return null; };
+  if ((mm = raw.match(/convert ([\d.]+) (\w+) to (\w+)/))) {
+    const r = conv(num(mm[1]), mm[2].replace(/s$/,''), mm[3].replace(/s$/,''));
+    if (r !== null) return fmt(r) + ' ' + mm[3] + '.'; }
+  if ((mm = raw.match(/how many (\w+) (?:are )?(?:in|is in) ([\d.]+) (\w+)/))) {
+    const r = conv(num(mm[2]), mm[3].replace(/s$/,''), mm[1].replace(/s$/,''));
+    if (r !== null) return fmt(r) + ' ' + mm[1] + '.'; }
+  if ((mm = raw.match(/how many (seconds?|minutes?|hours?|days?) (?:are )?(?:in|is in) (?:a|an|one|a full) (second|minute|hour|day|week|year)/))) {
+    const r = conv(1, mm[2], mm[1].replace(/s$/,''));
+    if (r !== null) return fmt(r) + ' ' + mm[1] + '.'; }
+  if ((mm = raw.match(/([\d.]+)\s*(?:%|percent) tip on \$?([\d.]+)/))) return `The tip is $${fmt(num(mm[1])/100*num(mm[2]))}.`;
+  if ((mm = raw.match(/([\d.]+)\s*(?:%|percent) off \$?([\d.]+)/))) return `That's $${fmt(num(mm[2]) * (1 - num(mm[1])/100))} after the discount.`;
+  if ((mm = raw.match(/how many quarters in \$?([\d.]+)/))) return fmt(num(mm[1]) * 4) + ' quarters.';
+  const units = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800 };
+  if ((mm = raw.match(/how many (seconds?|minutes?|hours?|days?) (?:are )?(?:in|is in) ([\d.]+) (seconds?|minutes?|hours?|days?|weeks?)/))) {
+    const a = units[mm[1].replace(/s$/, '')], b = units[mm[3].replace(/s$/, '')];
+    if (a && b) return fmt(num(mm[2]) * b / a); }
   let expr = String(text).toLowerCase()
     .replace(/[?]/g, '')
     .replace(/^(what is|what's|calculate|compute|solve|how much is)\s+/, '')
@@ -181,6 +277,234 @@ function tryMath(text) {
     if (typeof val === 'number' && isFinite(val))
       return `That's ${Number.isInteger(val) ? val : Math.round(val * 1e10) / 1e10}.`;
   } catch (e) {}
+  return null;
+}
+
+/* ---------- reasoning: sequences, primes, comparisons, word problems ---------- */
+function tryReasoning(text) {
+  const t = String(text).toLowerCase().replace(/\?/g,'').trim(); let m;
+  const fmt = v => Number.isInteger(v) ? v : Math.round(v * 1e10) / 1e10;
+  if ((m = t.match(/what comes next[: ]+([\d., -]+)/))) {
+    const seq = m[1].split(/[,\s]+/).filter(Boolean).map(Number).filter(isFinite);
+    if (seq.length >= 3) {
+      const d = seq.map((v,i)=> i? v-seq[i-1] : null).slice(1);
+      if (d.every(x=>x===d[0])) return `Next is ${fmt(seq[seq.length-1]+d[0])} (adding ${d[0]} each time).`;
+      if (seq.every((v,i)=> i<2 || v===seq[i-1]+seq[i-2]))
+        return `Next is ${fmt(seq[seq.length-1]+seq[seq.length-2])} (each number is the sum of the two before it).`;
+      if (seq[0]!==0 && seq.every((v,i)=> i===0 || v===seq[i-1]*(seq[1]/seq[0])))
+        return `Next is ${fmt(seq[seq.length-1]*(seq[1]/seq[0]))} (multiplying by ${seq[1]/seq[0]} each time).`;
+      const isP = x => { if (x < 2) return false; for (let i=2;i*i<=x;i++) if (x%i===0) return false; return true; };
+      if (seq.every(isP)) { let n = seq[seq.length-1]+1; while (!isP(n)) n++;
+        const primes=[]; for (let i=2; primes.length<seq.length; i++) if (isP(i)) primes.push(i);
+        if (primes.every((v,i)=>v===seq[i])) return `Next is ${n} (the prime numbers in order).`; }
+      const dd = d.map((v,i)=> i? v-d[i-1] : null).slice(1);
+      if (dd.length && dd.every(x=>x===dd[0]))
+        return `Next is ${fmt(seq[seq.length-1]+d[d.length-1]+dd[0])}.`;
+    }
+  }
+  if ((m = t.match(/is (\d+) (?:a )?prime/))) {
+    const n = +m[1]; let prime = n > 1;
+    for (let i = 2; i*i <= n && prime; i++) if (n % i === 0) prime = false;
+    return prime ? `Yes, ${n} is a prime number.` :
+      `No, ${n} is not prime${n>1 ? ' — it divides evenly by ' + (()=>{for(let i=2;i<n;i++)if(n%i===0)return i;})() : ''}.`;
+  }
+  if ((m = t.match(/which is (?:bigger|larger|greater|more)[, ]+(-?[\d./]+) or (-?[\d./]+)/))) {
+    const val = x => x.includes('/') ? x.split('/')[0]/x.split('/')[1] : parseFloat(x);
+    const a = val(m[1]), b = val(m[2]);
+    if (isFinite(a) && isFinite(b))
+      return a === b ? `They're equal (${fmt(a)}).` : `${a>b?m[1]:m[2]} is bigger (${fmt(Math.max(a,b))} vs ${fmt(Math.min(a,b))}).`;
+  }
+  if ((m = t.match(/sort (?:these )?(?:numbers)?[: ]+([\d., -]+)/))) {
+    const seq = m[1].split(/[,\s]+/).filter(Boolean).map(Number).filter(isFinite);
+    if (seq.length >= 2) return `Sorted: ${seq.sort((a,b)=>a-b).join(', ')}.`;
+  }
+  const ANTONYMS = {hot:'cold',cold:'hot',up:'down',down:'up',big:'small',small:'big',fast:'slow',slow:'fast',
+    happy:'sad',sad:'happy',day:'night',night:'day',open:'closed',closed:'open',in:'out',out:'in',
+    left:'right',right:'left',old:'new',new:'old',hard:'soft',soft:'hard',easy:'hard',high:'low',low:'high',
+    wet:'dry',dry:'wet',full:'empty',empty:'full',good:'bad',bad:'good',light:'dark',dark:'light',
+    love:'hate',hate:'love',win:'lose',start:'stop',stop:'start',yes:'no',no:'yes',true:'false',false:'true',
+    north:'south',south:'north',east:'west',west:'east',inside:'outside',outside:'inside',above:'below',below:'above'};
+  if ((m = t.match(/opposite of (\w+)/)) && ANTONYMS[m[1]])
+    return `The opposite of ${m[1]} is ${ANTONYMS[m[1]]}.`;
+  if (/kilogram of .* or a kilogram of/.test(t) || /pound of .* or a pound of/.test(t))
+    return "They weigh the same — a kilogram is a kilogram, whatever it's made of.";
+  if (/how many months have 28 days/.test(t))
+    return 'All 12 months have at least 28 days — February is the only one that stops there (29 in a leap year).';
+  if ((m = t.match(/if all (\w+) are (\w+) and (\w+) is an? \w+,? is \w+ an? (\w+)/)))
+    return m[2].replace(/s$/,'') === m[4].replace(/s$/,'') ? `Yes — if all ${m[1]} are ${m[2]}, then ${cap(m[3])} is a ${m[4]} too.`
+                         : `That doesn't follow from what you said.`;
+
+  const DAYS = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+  if ((m = t.match(/today is (\w+),? what day is it in (\d+) days?/)) && DAYS.includes(m[1]))
+    return `That would be ${cap(DAYS[(DAYS.indexOf(m[1]) + +m[2]) % 7])}.`;
+  if ((m = t.match(/today is (\w+),? what day was it (\d+) days? ago/)) && DAYS.includes(m[1]))
+    return `That was ${cap(DAYS[((DAYS.indexOf(m[1]) - +m[2]) % 7 + 7) % 7])}.`;
+  if ((m = t.match(/is (\d+) divisible by (\d+)/)))
+    return +m[1] % +m[2] === 0 ? `Yes, ${m[1]} ÷ ${m[2]} = ${+m[1]/+m[2]}.` : `No, ${m[1]} is not evenly divisible by ${m[2]}.`;
+  if ((m = t.match(/how many minutes from (\d+):(\d+) to (\d+):(\d+)/))) {
+    let diff = (+m[3]*60 + +m[4]) - (+m[1]*60 + +m[2]); if (diff < 0) diff += 1440;
+    return `That's ${diff} minutes.`; }
+  if ((m = t.match(/rectangle is ([\d.]+) by ([\d.]+).*area/)))
+    return `The area is ${fmt(parseFloat(m[1]) * parseFloat(m[2]))} square units (${m[1]} × ${m[2]}).`;
+  if ((m = t.match(/rectangle is ([\d.]+) by ([\d.]+).*perimeter/)))
+    return `The perimeter is ${fmt(2 * (parseFloat(m[1]) + parseFloat(m[2])))} units.`;
+  if ((m = t.match(/next prime (?:number )?after (\d+)/))) {
+    let n = +m[1] + 1;
+    const isP = x => { if (x < 2) return false; for (let i=2;i*i<=x;i++) if (x%i===0) return false; return true; };
+    while (!isP(n)) n++;
+    return `The next prime after ${m[1]} is ${n}.`; }
+  if ((m = t.match(/which is heavier,? ([\d.]+) (pounds?|kilograms?|kg|grams?|ounces?) or ([\d.]+) (pounds?|kilograms?|kg|grams?|ounces?)/))) {
+    const W = { pound:0.4536, kilogram:1, kg:1, gram:0.001, ounce:0.02835 };
+    const a = parseFloat(m[1]) * W[m[2].replace(/s$/,'')], b = parseFloat(m[3]) * W[m[4].replace(/s$/,'')];
+    if (a && b) return a === b ? 'They weigh the same.' :
+      `${a>b ? m[1]+' '+m[2] : m[3]+' '+m[4]} is heavier (${fmt(Math.max(a,b))} kg vs ${fmt(Math.min(a,b))} kg).`; }
+  const perUnit = { spider:8, bicycle:2, bike:2, car:4, dog:4, cat:4, ant:6, insect:6, dozen:12 };
+  if ((m = t.match(/how many (legs|wheels) do (\d+) (\w+?)s? have/)) && perUnit[m[3]])
+    return `That's ${+m[2] * perUnit[m[3]]} ${m[1]} (${m[2]} × ${perUnit[m[3]]}).`;
+  if ((m = t.match(/(\d+) dozen/))) return `That's ${+m[1] * 12} (${m[1]} × 12).`;
+  if ((m = t.match(/(\d+(?:\.\d+)?)\s*mph for (\d+(?:\.\d+)?) hours?/)))
+    return `That's ${fmt(parseFloat(m[1]) * parseFloat(m[2]))} miles (${m[1]} mph × ${m[2]} hours).`;
+  if ((m = t.match(/costs? \$?([\d.]+) and you pay with \$?([\d.]+)/)))
+    return `Your change is $${fmt(parseFloat(m[2]) - parseFloat(m[1]))}.`;
+  return null;
+}
+
+/* ---------- general-knowledge facts (superlatives, authors, science basics) ---------- */
+const FACTS = [
+ [/largest planet/, 'Jupiter is the largest planet in our solar system.'],
+ [/smallest planet/, 'Mercury is the smallest planet in our solar system.'],
+ [/closest planet to the sun|planet is closest|nearest planet|planet.*closest to the sun/, 'Mercury is the closest planet to the Sun.'],
+ [/red planet/, 'Mars is known as the Red Planet because of its rusty red color.'],
+ [/largest ocean/, 'The Pacific Ocean is the largest ocean on Earth.'],
+ [/longest river/, 'The Nile is generally considered the longest river in the world, about 6,650 km.'],
+ [/tallest mountain|highest mountain/, 'Mount Everest is the tallest mountain on Earth, about 8,849 meters high.'],
+ [/largest (land )?animal/, 'The blue whale is the largest animal; the African elephant is the largest land animal.'],
+ [/fastest land animal/, 'The cheetah is the fastest land animal, reaching about 60 mph in short bursts.'],
+ [/fastest bird/, 'The peregrine falcon is the fastest bird when diving, over 200 mph.'],
+ [/how many continents/, 'There are seven continents: Africa, Antarctica, Asia, Europe, North America, South America, and Oceania.'],
+ [/how many oceans/, 'There are five oceans: Pacific, Atlantic, Indian, Southern, and Arctic.'],
+ [/chemical symbol for water|what is h2o/, 'H2O is water — two hydrogen atoms and one oxygen atom.'],
+ [/gas do plants absorb|plants absorb/, 'Plants absorb carbon dioxide (CO2) from the air for photosynthesis.'],
+ [/gas do (we|humans) breathe|need to breathe/, 'We breathe in oxygen and breathe out carbon dioxide.'],
+ [/powerhouse of the cell/, 'The mitochondria is known as the powerhouse of the cell — it makes most of the cell\'s energy.'],
+ [/first (land|walk|step|human).*moon|land(ed)? on the moon/, 'Humans first landed on the Moon in 1969 (Apollo 11, Neil Armstrong and Buzz Aldrin).'],
+ [/world war (ii|2|two) end/, 'World War II ended in 1945.'],
+ [/world war (i|1|one) end/, 'World War I ended in 1918.'],
+ [/first president of the (united states|usa|america)/, 'George Washington was the first president of the United States.'],
+ [/painted the mona lisa/, 'Leonardo da Vinci painted the Mona Lisa.'],
+ [/wrote romeo and juliet|wrote hamlet|wrote macbeth/, 'William Shakespeare wrote that.'],
+ [/wrote alice/, 'Lewis Carroll wrote Alice\'s Adventures in Wonderland.'],
+ [/wrote harry potter/, 'J.K. Rowling wrote Harry Potter.'],
+ [/wrote the hobbit|wrote.*lord of the rings/, 'J.R.R. Tolkien wrote that.'],
+ [/force keeps us on the ground|keeps.*on the ground/, 'Gravity is the force that keeps us on the ground.'],
+ [/freezing point of water/, 'Water freezes at 0°C (32°F).'],
+ [/boiling point of water/, 'Water boils at 100°C (212°F) at sea level.'],
+ [/days (are )?in a leap year/, 'A leap year has 366 days.'],
+ [/days (are )?in a (normal )?year/, 'A normal year has 365 days.'],
+ [/organ pumps blood/, 'The heart pumps blood through the body.'],
+ [/largest organ/, 'The skin is the largest organ of the human body.'],
+ [/how many bones.*human|bones in.*body/, 'An adult human has 206 bones.'],
+ [/speed of light/, 'Light travels at about 300,000 kilometers per second (186,000 miles per second).'],
+ [/speed of sound/, 'Sound travels at about 343 meters per second in air.'],
+ [/main ingredient in guacamole/, 'The main ingredient in guacamole is avocado.'],
+ [/what do bees make/, 'Bees make honey.'],
+ [/how many legs does a spider/, 'A spider has eight legs.'],
+ [/how many legs does an insect|insects have how many legs/, 'Insects have six legs.'],
+ [/sides does a (triangle|square|pentagon|hexagon|heptagon|octagon|nonagon|decagon)/, null], // handled below
+ [/how many sides/, null],
+ [/what does html stand for/, 'HTML stands for HyperText Markup Language.'],
+ [/what does css stand for/, 'CSS stands for Cascading Style Sheets.'],
+ [/loop in python/, 'In Python, use a for loop (for i in range(5): ...) or a while loop (while condition: ...). Indentation marks the loop body.'],
+ [/function in programming/, 'A function in programming is a reusable block of code that does one task; you define it once and call it whenever you need it.'],
+ [/variable in programming/, 'A variable in programming is a named container that stores a value you can read and change.'],
+ [/what is css (used )?for/, 'CSS is used to style web pages — colors, layout, fonts, and spacing.'],
+
+  [/why is the sky blue/, 'The sky looks blue because air molecules scatter blue sunlight more than other colors — this is called Rayleigh scattering.'],
+  [/why does the moon shine|moon shine/, 'The Moon shines by reflecting sunlight; it makes no light of its own.'],
+  [/how does a magnet work|what is a magnet/, 'A magnet has north and south poles; opposite poles attract and like poles repel, because of its magnetic field.'],
+  [/what causes rain|why does it rain/, 'Rain happens when water vapor in clouds condenses into drops too heavy to float, so they fall.'],
+  [/what is electricity/, 'Electricity is the flow of tiny charged particles called electrons through a material.'],
+  [/invented the telephone/, 'Alexander Graham Bell is credited with inventing the telephone in 1876.'],
+  [/invented the light ?bulb/, 'Thomas Edison developed the first practical light bulb in 1879.'],
+  [/who was albert einstein|who is einstein/, 'Albert Einstein was a physicist famous for the theory of relativity and E=mc².'],
+  [/largest population|most people/, 'India has the largest population of any country.'],
+  [/smallest country/, 'Vatican City is the smallest country in the world.'],
+  [/largest country/, 'Russia is the largest country in the world by land area.'],
+  [/colors (are )?in a rainbow|colours (are )?in a rainbow/, 'A rainbow has seven colors: red, orange, yellow, green, blue, indigo, and violet.'],
+  [/caterpillars turn into/, 'Caterpillars turn into butterflies or moths through metamorphosis.'],
+  [/main gas in the air|most of the air/, 'Nitrogen is the main gas in air, about 78% of it.'],
+  [/boil in fahrenheit|boiling.*fahrenheit/, 'Water boils at 212°F (100°C) at sea level.'],
+  [/bug in programming|what is a bug/, 'A bug in programming is an error or mistake in code that makes it behave wrongly.'],
+  [/print in python/, 'In Python you print with print("hello") — the text goes in quotes inside the parentheses.'],
+  [/cpu stand for/, 'CPU stands for Central Processing Unit — the main chip that runs instructions.'],
+  [/what is a computer/, 'A computer is a machine that takes in data, processes it following instructions, and outputs results.'],
+  [/why do we sleep/, 'Sleep lets the brain and body repair, grow, and organize memories.'],
+  [/how do airplanes fly|how does a plane fly/, 'Airplane wings create lift as air flows over them, pushing the plane up while engines push it forward.'],
+  [/what is dna/, 'DNA is the molecule inside cells that carries the instructions for building and running a living thing.'],
+  [/what is a black hole/, 'A black hole is a place in space where gravity is so strong that not even light can escape it.'],
+
+  [/why do seasons change|seasons change/, 'Seasons change because Earth\'s axis is tilted; as Earth orbits the Sun, different hemispheres get more direct sunlight.'],
+  [/moons does mars have/, 'Mars has two moons: Phobos and Deimos.'],
+  [/moons does jupiter have/, 'Jupiter has 95 officially recognized moons.'],
+  [/moons does saturn have/, 'Saturn has over 140 known moons.'],
+  [/wrote pride and prejudice/, 'Jane Austen wrote Pride and Prejudice.'],
+  [/wrote (great expectations|oliver twist|a christmas carol)/, 'Charles Dickens wrote that.'],
+  [/wrote moby/, 'Herman Melville wrote Moby-Dick.'],
+  [/titanic sink/, 'The Titanic sank in 1912.'],
+  [/first world war (start|begin)/, 'World War I began in 1914.'],
+  [/second world war (start|begin)/, 'World War II began in 1939.'],
+  [/what is an algorithm/, 'An algorithm is a step-by-step set of instructions for solving a problem or completing a task.'],
+  [/exact number of grains of sand/, 'Nobody knows the exact number — scientists can only estimate it, and the estimates are enormous.'],
+ [/planet has (the )?(most visible |easy to see )?rings|rings around/, 'Saturn has the most famous rings — wide, bright rings of ice and rock you can see with a small telescope. Jupiter, Uranus, and Neptune have fainter rings too.'],
+ [/closest star|nearest star/, 'The Sun is the closest star to Earth.'],
+ [/largest mammal/, 'The blue whale is the largest mammal — and the largest animal known to have ever lived.'],
+ [/smallest mammal/, 'The bumblebee bat is one of the smallest mammals, about the size of a large bee.'],
+ [/wrote charlotte/, "E. B. White wrote Charlotte's Web."],
+ [/wrote (matilda|charlie and the chocolate factory|the bfg)/, 'Roald Dahl wrote that.'],
+ [/wrote (the cat in the hat|green eggs and ham)/, 'Dr. Seuss wrote that.'],
+ [/first airplane|first powered flight|wright brothers/, 'The Wright brothers made the first powered airplane flight in 1903 at Kitty Hawk, North Carolina.'],
+ [/frogs? (start|begin) (life|out)|baby frog|young frog/, 'Frogs start life as tadpoles — they hatch from eggs in water, grow legs, lose their tail, and become frogs.'],
+ [/main source of energy for (the )?earth|earth.*energy come from/, 'The Sun is the main source of energy for Earth — it drives weather, ocean currents, and photosynthesis.'],
+ [/leaves change colou?r|leaves turn/, 'In fall, trees stop making green chlorophyll, so the yellow and orange colors that were hidden in the leaves show through.'],
+ [/how does a compass work|what is a compass/, 'A compass needle is a small magnet that lines up with Earth\'s magnetic field, so it points roughly north.'],
+ [/what causes thunder|why.*thunder/, 'Thunder is the sound of air rapidly heating and expanding around a lightning bolt.'],
+ [/what causes lightning/, 'Lightning is a giant spark of electricity between clouds, or between a cloud and the ground.'],
+ [/why is the ocean salty|why.*sea.*salt/, 'Rivers carry tiny amounts of salt from rocks into the ocean; water evaporates but the salt stays, so it builds up.'],
+ [/how many teeth/, 'Most adults have 32 teeth; children usually have 20 baby teeth.'],
+ [/fastest animal/, 'The peregrine falcon is the fastest animal in a dive (over 200 mph); the cheetah is the fastest on land.'],
+ [/tallest animal/, 'The giraffe is the tallest land animal.'],
+ [/largest bird/, 'The ostrich is the largest living bird.'],
+ [/smallest bird/, 'The bee hummingbird is the smallest bird.'],
+ [/what does ram stand for/, 'RAM stands for Random Access Memory — fast, temporary working memory that clears when power is lost.'],
+ [/what does usb stand for/, 'USB stands for Universal Serial Bus.'],
+ [/what does wifi stand for|what does wi-fi stand for/, 'Wi-Fi is a brand name for wireless networking; it does not officially stand for anything.'],
+ [/what is a loop in programming|loop in programming/, 'A loop in programming repeats a block of code again and again until a condition is met — for loops repeat a set number of times, while loops repeat while something is true.'],
+ [/comment in python/, 'In Python, start a comment with #:  # this is a comment'],
+ [/comment in javascript/, 'In JavaScript, use // for a one-line comment, or /* ... */ for several lines.'],
+ [/comment in html/, 'In HTML, comments look like <!-- this is a comment -->.'],
+ [/what is a string in programming/, 'A string in programming is a piece of text — a sequence of characters, usually in quotes.'],
+ [/what is an array/, 'An array is an ordered list of values stored under one name, each with a numbered position (index).'],
+ [/largest desert/, 'The largest desert overall is the Antarctic polar desert; the Sahara is the largest hot desert.'],
+ [/wrote (the )?(odyssey|iliad)/, 'Homer, the ancient Greek poet, is credited with writing The Iliad and The Odyssey.'],
+ [/spiders? (use|catch)|catch prey/, 'Many spiders catch prey with webs made of silk; others hunt or ambush their prey.'],
+ [/hardest natural (material|substance)/, 'Diamond is the hardest naturally occurring material.'],
+ [/hearts does an octopus|octopus.*how many hearts/, 'An octopus has three hearts: two pump blood to the gills and one pumps it to the body.'],
+ [/see lightning before|lightning before.*thunder/, 'Light travels much faster than sound, so you see the lightning flash before the thunder reaches your ears.'],
+ [/largest island/, 'Greenland is the largest island in the world.'],
+ [/deepest (part of the )?ocean|deepest trench/, 'The Mariana Trench in the Pacific is the deepest part of the ocean.'],
+ [/how many moons does earth|earth.*how many moons/, 'Earth has one moon.'],
+ [/wrote (the )?(aeneid)/, 'Virgil wrote the Aeneid.'],
+ [/kind of animal/, null],
+];
+function tryFacts(text) {
+  const t = norm(text);
+  const sides = { triangle:3, square:4, quadrilateral:4, pentagon:5, hexagon:6, heptagon:7, octagon:8, nonagon:9, decagon:10, undecagon:11, hendecagon:11, dodecagon:12 };
+  let m = t.match(/sides does an? (\w+) have/);
+  if (m && sides[m[1]]) return `A ${m[1]} has ${sides[m[1]]} sides.`;
+  m = t.match(/^(\w+)s? are what kind of animal/) || t.match(/what kind of animal is an? (\w+)/);
+  if (m) { const e = findEntry(m[1]); if (e && e.chain && e.chain.length > 1)
+    return `${cap(e.name)}: ${e.chain.join(' → ')}.`; }
+  for (const [re, ans] of FACTS) if (ans && re.test(t)) return ans;
   return null;
 }
 
@@ -432,7 +756,7 @@ async function answer(rawText) {
     return "Done — I've forgotten your name, facts, and everything you taught me on this device.";
   }
 
-  if (/^(hi|hello|hey|yo|hiya|howdy|sup|good (morning|afternoon|evening))[!.\s]*$/.test(t))
+  if (/^(hi|hello|hey|yo|hiya|howdy|sup|hi there|hello there|hey there|good (morning|afternoon|evening))[!.\s]*$/.test(t))
     return `Hey${name ? ' ' + name : ''}! I'm Atlas. Ask me a question, upload a photo, ask me to generate an image, or tap the mic and talk to me.`;
   if (/how are you/.test(t)) return "Running at full power and happy to help. How are you?";
   if (/^(thanks|thank you|thx|cool|awesome|nice|great)[!.]*$/.test(t))
@@ -453,8 +777,13 @@ async function answer(rawText) {
       "• Side chats for topics, a Feed with news and project ideas, and a Files section",
       "• AI models: tap the model picker (top right) — free GPT-6 Luna, Atlas built-in (offline), or Gemini with your own free key (Settings)",
       "• Learn from you: \"my name is …\", \"remember that …\", or teach me \"a zorblax is a tiny robot\"",
+      "• Notes: \"take a note …\", \"read my notes\", \"delete note 2\" (saved on this device)",
+      "• In the full Atlas app: \"open YouTube\", \"open Wi-Fi settings\", \"turn up the volume\",",
+      "  and \"text Mom saying …\" — I always show the exact message and you press send yourself",
       "• Math, jokes, coin flips, dice rolls, the time and date"].join('\n');
 
+  if (/today is (monday|tuesday|wednesday|thursday|friday|saturday|sunday)/.test(t)) {
+    const r = tryReasoning(text); if (r) return r; }
   if (/tell me a joke|another joke|^joke$/.test(t))
     return JOKES[Math.floor(Math.random() * JOKES.length)];
   if (/flip a coin|coin flip/.test(t)) return Math.random() < 0.5 ? "Heads!" : "Tails!";
@@ -468,11 +797,23 @@ async function answer(rawText) {
 
   const math = tryMath(text);
   if (math) return math;
+  const reasoning = tryReasoning(text);
+  if (reasoning) return reasoning;
+  const fact = tryFacts(text);
+  if (fact) return fact;
 
   m = t.match(/^(?:define|definition of|what does|meaning of)\s+(.+?)(?:\s+mean)?\??$/);
   if (m) {
     const word = m[1].replace(/^(the word|word)\s+/, '').trim();
     await loadDictionary();
+    const CURATED = { honest: 'Telling the truth and not cheating or stealing; sincere.',
+      courage: 'Being brave enough to do something difficult or dangerous, even when you feel fear.',
+      curious: 'Eager to know or learn something; inquisitive.',
+      brilliant: 'Very bright or shining; also very clever or impressive.',
+      shadow: 'A dark shape made when something blocks light.',
+      patient: 'Able to wait calmly without getting annoyed; as a noun, a person receiving medical care.',
+      vivid: 'Bright, clear, and strong — producing a powerful, lifelike impression.' };
+    if (CURATED[word]) return `${cap(word)} — ${CURATED[word]}`;
     if (DICT[word]) return `${cap(word)} — ${DICT[word]}`;
     const e = findEntry(word);
     if (e) return `${e.name} — ${e.def}`;
@@ -482,7 +823,9 @@ async function answer(rawText) {
     return `I don't have "${word}" in my dictionary, and I couldn't find it online either. You can teach me: say "${word} is …" and I'll remember.`;
   }
 
-  const topicGuess = t.replace(/^(what|who|where|when|why|how)\s+(is|are|was|were)\s+(the\s+|a\s+|an\s+)?/, '')
+  const topicGuess = t.replace(/^(hey atlas|please|hey|hi)[, ]+/, '')
+                      .replace(/^(tell me about|explain|describe|talk about)\s+(the\s+|a\s+|an\s+)?/, '')
+                      .replace(/^(what|who|where|when|why|how)\s+(is|are|was|were)\s+(the\s+|a\s+|an\s+)?/, '')
                       .replace(/\?$/, '').trim();
   if (profile.learned[topicGuess])
     return `You taught me this one: ${cap(topicGuess)} is ${profile.learned[topicGuess]}.`;
@@ -492,7 +835,7 @@ async function answer(rawText) {
     return profile.webLearned[norm(extractTopic(text))];
 
   const propPatterns = [
-    [/capital of (.+?)\??$/, 'capital', e => `The capital of ${e.name} is ${e.props.capital}.`],
+    [/capit[ao]l of (.+?)\??$/, 'capital', e => `The capital of ${e.name} is ${e.props.capital}.`],
     [/what colou?r is (?:a |an |the )?(.+?)\??$/, 'color', e => `${cap(e.name)}: ${e.props.color}.`],
     [/what sound does (?:a |an |the )?(.+?) make\??$/, 'sound', e => `A ${e.name.toLowerCase()} goes "${e.props.sound}".`],
     [/what is a baby (.+?) called\??$/, 'baby', e => `A baby ${e.name.toLowerCase()} is called a ${e.props.baby}.`],
@@ -536,7 +879,11 @@ async function answer(rawText) {
   }
 
   const entry = findEntry(topicGuess) || findEntry(t);
-  if (entry && t.length > 2) {
+  const definitional = (/^(what|who|where) (is|are|was|were)\b/.test(t) &&
+      !/^(how many|what year|who wrote|who painted|who invented|exact)\b/.test(t)) ||
+    /^(tell me about|explain|describe|define)\b/.test(t) ||
+    topicGuess.split(' ').length <= 2;
+  if (entry && t.length > 2 && definitional) {
     let out = entry.def;
     const p = entry.props || {};
     const extras = [];
@@ -549,11 +896,12 @@ async function answer(rawText) {
   if (t.length > 2) {
     const web = await webLookup(text);
     if (web.text) return { text: web.text, note: web.note };
-    if (web.error === 'offline')
+    if (web.error === 'offline') { logUnknown(text);
       return "I don't know that one yet, and I couldn't reach the internet to look it up. " +
-        "Check your connection and ask again — or teach me (\"a zorblax is a tiny robot\").";
+        "Check your connection and ask again — or teach me (\"a zorblax is a tiny robot\")."; }
   }
 
+  logUnknown(text);
   return "I don't know that one yet — I searched the web and couldn't find a clear answer, " +
     "and I'd rather say so than make something up. " +
     "You can teach me (\"a zorblax is a tiny robot\"), ask me to define a word, " +
@@ -818,6 +1166,110 @@ async function renderMessage(msg) {
     const n = document.createElement('div');
     n.className = 'gen-note'; n.textContent = msg.note;
     div.appendChild(n);
+  }
+  /* SMS confirmation card: exact recipient + exact final message,
+     both editable. The ONLY path to the messaging app is this button
+     tap; Atlas opens a prefilled compose screen and never sends. */
+  if (msg.kind === 'sms-confirm' && msg.sms && msg.smsState === 'pending') {
+    const bridge = nativeBridge();
+    const card = document.createElement('div');
+    card.className = 'sms-confirm';
+    const toLabel = document.createElement('label');
+    toLabel.textContent = msg.sms.resolvedName
+      ? `To (${msg.sms.resolvedName})` : 'To (name or number)';
+    const toInput = document.createElement('input');
+    toInput.type = 'text'; toInput.className = 'sms-to';
+    toInput.value = msg.sms.number || msg.sms.recipient;
+    toInput.setAttribute('aria-label', 'Text recipient');
+    const bodyLabel = document.createElement('label');
+    bodyLabel.textContent = 'Exact message';
+    const bodyInput = document.createElement('textarea');
+    bodyInput.className = 'sms-body'; bodyInput.rows = 3;
+    bodyInput.value = msg.sms.body;
+    bodyInput.setAttribute('aria-label', 'Exact text message');
+    const sync = () => {
+      msg.sms.body = bodyInput.value;
+      if (isNumberLike(toInput.value)) msg.sms.number = toInput.value.trim();
+      saveChats();
+    };
+    toInput.addEventListener('input', sync);
+    bodyInput.addEventListener('input', sync);
+    card.append(toLabel, toInput, bodyLabel, bodyInput);
+    const bar = document.createElement('div');
+    bar.className = 'msg-actions';
+    const mkBtn = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.addEventListener('click', () => fn(b));
+      bar.appendChild(b); return b;
+    };
+    let smsApp = '';
+    if (bridge && typeof bridge.defaultSmsApp === 'function') {
+      try { smsApp = bridge.defaultSmsApp() || ''; } catch (e) {}
+    }
+    const openBtn = mkBtn(!bridge ? 'Needs the full Atlas app'
+      : isNumberLike(toInput.value)
+        ? `Open in ${smsApp || 'Messages'}`
+        : 'Open Messages to pick who', async (btn) => {
+      if (!bridge) return;
+      sync();
+      const body = bodyInput.value.trim();
+      if (!body) { btn.textContent = 'Message is empty'; return; }
+      if (typeof bridge.composeSms !== 'function') {
+        btn.textContent = 'Update Atlas app first'; return;
+      }
+      btn.disabled = true;
+      const number = isNumberLike(toInput.value) ? toInput.value.trim() : '';
+      let ok = false;
+      try { ok = !!bridge.composeSms(number, body); } catch (e) {}
+      if (ok) {
+        msg.smsState = 'opened';
+        msg.text += '\n\nOpened in your messaging app with that exact ' +
+          'message — press send there when you\'re ready. Atlas didn\'t send anything.';
+        saveChats(); await renderMessages();
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Couldn\'t open Messages — try again';
+      }
+    });
+    if (!bridge) openBtn.disabled = true;
+    if (bridge && !msg.sms.number &&
+        typeof bridge.lookupContact === 'function') {
+      mkBtn('Look up contact', (btn) => {
+        let allowed = false;
+        try {
+          allowed = typeof bridge.hasContactsPermission === 'function' &&
+            bridge.hasContactsPermission();
+        } catch (e) {}
+        if (!allowed) {
+          try { bridge.requestContactsPermission(); } catch (e) {}
+          btn.textContent = 'Allow contacts, then tap again';
+          return;
+        }
+        let hit = null;
+        try { hit = JSON.parse(bridge.lookupContact(msg.sms.recipient) || 'null'); }
+        catch (e) {}
+        if (hit && hit.number) {
+          msg.sms.number = hit.number;
+          msg.sms.resolvedName = hit.name || '';
+          toInput.value = hit.number; sync();
+          btn.textContent = `Found ${hit.name || 'contact'}`;
+          openBtn.textContent = `Open in ${smsApp || 'Messages'}`;
+        } else btn.textContent = 'No match — type the number';
+      });
+    }
+    mkBtn('Copy message', async (btn) => {
+      sync();
+      const ok = await copyMessage({ text: bodyInput.value });
+      btn.textContent = ok ? 'Copied ✓' : 'Copy failed';
+    });
+    mkBtn('Cancel', async () => {
+      msg.smsState = 'cancelled';
+      msg.text += '\n\nCancelled — nothing was sent.';
+      saveChats(); await renderMessages();
+    });
+    card.appendChild(bar);
+    div.appendChild(card);
   }
   const actions = [];
   if (msg.kind === 'install-reminder') actions.push({
@@ -1306,6 +1758,312 @@ async function geminiAnswer(chat, text, model, imagePart) {
   }
 }
 
+
+/* ---------- on-device commands (open apps / settings / notes / texts) ----------
+   Runs locally in send() before any model, so chat, dictation, and
+   Atlas Live all get the same commands. App/settings/text actions need
+   the native Android shell (window.AtlasNative); in a browser they get
+   an honest "needs the full app" reply. Notes work everywhere
+   (localStorage). HARD RULE for texts: parsing only ever creates a
+   confirmation card showing the exact recipient + exact final message.
+   Nothing is sent until the user taps the button on that card, and
+   even then Atlas only opens the messaging app with the text prefilled
+   (compose intent) — the user presses send there. No auto-send, ever,
+   including no voice "yes" shortcut. */
+const NOTES_KEY = 'atlasNotesV1';
+let atlasNotes = [];
+try { atlasNotes = JSON.parse(localStorage.getItem(NOTES_KEY) || '[]'); } catch (e) {}
+if (!Array.isArray(atlasNotes)) atlasNotes = [];
+function saveNotes() {
+  try { localStorage.setItem(NOTES_KEY, JSON.stringify(atlasNotes)); } catch (e) {}
+}
+function addNote(text) {
+  const note = { id: 'n' + Date.now().toString(36) +
+    Math.random().toString(36).slice(2, 6), text, created: Date.now() };
+  atlasNotes.push(note); saveNotes();
+  return note;
+}
+function notesListText() {
+  if (!atlasNotes.length)
+    return 'You don\'t have any notes yet. Say "take a note …" and I\'ll save one on this device.';
+  return 'Your notes:\n' + atlasNotes.map((n, i) => `${i + 1}. ${n.text}`).join('\n');
+}
+const nativeBridge = () => (typeof window.AtlasNative !== 'undefined' &&
+  window.AtlasNative !== null) ? window.AtlasNative : null;
+const NEEDS_APP = 'That needs the full Atlas app on your phone — a web page ' +
+  'can\'t do it. Install Atlas from the Install button, then ask me again there.';
+const NEEDS_UPDATE = 'Your Atlas app is an older version without that command. ' +
+  'Update Atlas (it checks for updates when you open it), then ask me again.';
+
+/* Autocorrect ONLY for outgoing texts (Charlie, 2026-12-11): fix obvious
+   speech-to-text slips, then show the exact corrected text on the
+   confirmation card where it can be edited. Chat/notes stay verbatim. */
+const SMS_FIXES = { im: "I'm", dont: "don't", cant: "can't", wont: "won't",
+  isnt: "isn't", arent: "aren't", didnt: "didn't", doesnt: "doesn't",
+  havent: "haven't", hasnt: "hasn't", couldnt: "couldn't", wouldnt: "wouldn't",
+  shouldnt: "shouldn't", ive: "I've", youre: "you're", thats: "that's",
+  whats: "what's", lets: "let's", ill: "I'll", id: "I'd",
+  gonna: 'going to', wanna: 'want to', gotta: 'got to',
+  u: 'you', ur: 'your', pls: 'please', thx: 'thanks', bc: 'because',
+  tmw: 'tomorrow', tmrw: 'tomorrow' };
+function autocorrectMessage(text) {
+  let t = String(text || '').replace(/\s+/g, ' ').trim();
+  t = t.replace(/[A-Za-z']+/g, w => {
+    const lower = w.toLowerCase();
+    if (lower === 'i') return 'I';
+    if (SMS_FIXES[lower]) {
+      const fixed = SMS_FIXES[lower];
+      return /^[A-Z]/.test(w) ? cap(fixed) : fixed;
+    }
+    return w;
+  });
+  t = t.replace(/(^|[.!?]\s+)([a-z])/g, (m, pre, ch) => pre + ch.toUpperCase());
+  if (t && !/[.!?…]$/.test(t)) t += '.';
+  return t;
+}
+const isNumberLike = s => /^\+?[\d\s().-]{7,}$/.test(String(s || '').trim());
+
+let pendingTextRecipient = null; /* "text Mom" with no body yet */
+function smsConfirmation(recipient, rawBody) {
+  const body = autocorrectMessage(rawBody);
+  const bridge = nativeBridge();
+  let number = isNumberLike(recipient) ? recipient.trim() : '';
+  let resolvedName = '';
+  if (!number && bridge && typeof bridge.lookupContact === 'function') {
+    try {
+      const hit = JSON.parse(bridge.lookupContact(recipient) || 'null');
+      if (hit && hit.number) { number = hit.number; resolvedName = hit.name || ''; }
+    } catch (e) {}
+  }
+  const toLabel = resolvedName ? `${resolvedName} (${number})`
+    : number ? number : recipient;
+  const lines = [
+    'Ready to text — check this carefully. Nothing has been sent.',
+    `To: ${toLabel}`,
+    `Message: "${body}"`
+  ];
+  if (body !== String(rawBody).trim())
+    lines.push(`(I autocorrected your wording — it was: "${String(rawBody).trim()}")`);
+  if (!bridge) lines.push('Sending needs the full Atlas app on your phone. ' +
+    'You can copy the message from the card below.');
+  else if (!number) lines.push('I couldn\'t match that name to a number yet. ' +
+    'Type the number on the card, allow contacts lookup, or open Messages and pick who there.');
+  lines.push('Tap the button on the card to open it in your messaging app, ' +
+    'then press send there yourself. I never send it for you.');
+  return { text: lines.join('\n'), kind: 'sms-confirm', smsState: 'pending',
+    sms: { recipient, number, resolvedName, body, original: String(rawBody).trim() } };
+}
+
+const SETTINGS_SCREENS = {
+  wifi: ['wifi', 'Wi-Fi'], 'wi-fi': ['wifi', 'Wi-Fi'],
+  bluetooth: ['bluetooth', 'Bluetooth'],
+  display: ['display', 'Display'], brightness: ['display', 'Display'],
+  screen: ['display', 'Display'],
+  sound: ['sound', 'Sound'], volume: ['sound', 'Sound'], audio: ['sound', 'Sound'],
+  'airplane mode': ['airplane', 'Airplane mode'],
+  airplane: ['airplane', 'Airplane mode'], 'flight mode': ['airplane', 'Airplane mode'],
+  apps: ['apps', 'Apps'], app: ['apps', 'Apps'], applications: ['apps', 'Apps'],
+  battery: ['battery', 'Battery'],
+  location: ['location', 'Location'], gps: ['location', 'Location'],
+  notifications: ['notifications', 'Notifications'],
+  'mobile data': ['data', 'Mobile data'], data: ['data', 'Mobile data'],
+  network: ['data', 'Network'],
+  accessibility: ['accessibility', 'Accessibility'],
+  storage: ['storage', 'Storage'], security: ['security', 'Security'],
+  'date and time': ['datetime', 'Date & time'], date: ['datetime', 'Date & time'],
+  time: ['datetime', 'Date & time'], language: ['language', 'Language'],
+  about: ['about', 'About phone']
+};
+function openSettingsReply(key, label, extra) {
+  const bridge = nativeBridge();
+  if (!bridge) return { text: `I can't open ${label} settings from here. ${NEEDS_APP}` };
+  if (typeof bridge.openSettingsScreen !== 'function')
+    return { text: NEEDS_UPDATE };
+  let ok = false;
+  try { ok = !!bridge.openSettingsScreen(key); } catch (e) {}
+  return { text: ok
+    ? `Opening ${label} settings.${extra ? ' ' + extra : ''}`
+    : `I couldn't open ${label} settings on this phone. Try the Settings app.` };
+}
+
+/* Returns null when the text is not a device command (normal chat). */
+function handleDeviceCommand(rawText) {
+  const text = String(rawText || '').trim().replace(/\s+/g, ' ');
+  const t = text.replace(/[.!]+$/, '');
+  const lower = t.toLowerCase();
+  let m;
+
+  /* Awaiting the body of a text ("text Mom" -> next message is the body) */
+  if (pendingTextRecipient) {
+    const recipient = pendingTextRecipient;
+    pendingTextRecipient = null;
+    if (/^(cancel|never ?mind|forget it|stop)$/i.test(lower))
+      return { text: 'Okay, cancelled — no text was sent.' };
+    return smsConfirmation(recipient, text);
+  }
+
+  /* ----- notes (work in browser and app) ----- */
+  m = t.match(/^(?:take|make|add|write|save)(?: me)? a note(?: that| saying|:)?\s+(.+)$/i) ||
+      t.match(/^note(?: that|:)\s+(.+)$/i) ||
+      t.match(/^remember to\s+(.+)$/i);
+  if (m) {
+    const note = addNote(m[1].trim());
+    return { text: `Noted (#${atlasNotes.length}): ${note.text}\n` +
+      'Say "read my notes" anytime.' };
+  }
+  if (/^(?:read|show|list|open)(?: me)?(?: all)?(?: my)? notes$/.test(lower) ||
+      /^what(?:'s| is| are)(?: in)? my notes$/.test(lower))
+    return { text: notesListText() };
+  m = t.match(/^(?:find|search)(?: my)? notes?(?: for| about)?\s+(.+)$/i);
+  if (m) {
+    const q = m[1].toLowerCase();
+    const hits = atlasNotes.map((n, i) => [n, i + 1])
+      .filter(([n]) => n.text.toLowerCase().includes(q));
+    return { text: hits.length
+      ? 'Notes matching "' + m[1] + '":\n' +
+        hits.map(([n, i]) => `${i}. ${n.text}`).join('\n')
+      : `No notes mention "${m[1]}".` };
+  }
+  if (/^(?:delete|clear|remove)(?: all)?(?: my)? notes$/.test(lower)) {
+    const n = atlasNotes.length;
+    atlasNotes = []; saveNotes();
+    return { text: n ? `Deleted all ${n} note${n === 1 ? '' : 's'}.`
+                      : 'You had no notes to delete.' };
+  }
+  m = t.match(/^(?:delete|remove)(?: my)? note\s+(.+)$/i);
+  if (m) {
+    const what = m[1].trim();
+    let idx = -1;
+    if (/^\d+$/.test(what)) idx = parseInt(what, 10) - 1;
+    else {
+      const q = what.replace(/^about\s+/i, '').toLowerCase();
+      idx = atlasNotes.findIndex(n => n.text.toLowerCase().includes(q));
+    }
+    if (idx < 0 || idx >= atlasNotes.length)
+      return { text: `I couldn't find that note.\n${notesListText()}` };
+    const [gone] = atlasNotes.splice(idx, 1); saveNotes();
+    return { text: `Deleted note: ${gone.text}` };
+  }
+
+  /* ----- texts (confirmation card only — never auto-send) ----- */
+  m = t.match(/^(?:send\s+)?(?:a\s+)?(?:text|message|sms)\s+(?:to\s+)?(.+?)\s+(?:saying|that says|:)\s+(.+)$/i) ||
+      t.match(/^send\s+(.+?)\s+a\s+(?:text|message|sms)\s+(?:saying\s+)?(.+)$/i) ||
+      t.match(/^(?:text|message)\s+(.+?)\s*:\s*(.+)$/i);
+  if (m) {
+    const recipient = m[1].trim();
+    if (/^(me|myself)$/i.test(recipient))
+      return { text: 'I can\'t text you without your number — say ' +
+        '"text <your number> saying …" instead.' };
+    if (recipient.split(/\s+/).length <= 4)
+      return smsConfirmation(recipient, m[2].trim());
+  }
+  m = t.match(/^(?:text|message)\s+(.+)$/i);
+  if (m && m[1].trim().split(/\s+/).length <= 3 &&
+      !/^(editor|editors|message|messages|me|us|back)$/i.test(m[1].trim())) {
+    pendingTextRecipient = m[1].trim();
+    return { text: `What should the text to ${pendingTextRecipient} say? ` +
+      '(Say "cancel" to drop it. I\'ll show you the exact message before anything opens.)' };
+  }
+
+  /* ----- volume / brightness (direct where Android allows) ----- */
+  const bridge = nativeBridge();
+  m = lower.match(/^(?:turn\s+)?(?:the\s+)?volume\s+(up|down)$/) ||
+      lower.match(/^turn\s+(up|down)\s+(?:the\s+)?volume$/) ||
+      lower.match(/^(louder|quieter|softer)$/);
+  if (m) {
+    const dir = (m[1] === 'up' || m[1] === 'louder') ? 'up' : 'down';
+    if (!bridge) return { text: NEEDS_APP };
+    if (typeof bridge.adjustVolume !== 'function') return { text: NEEDS_UPDATE };
+    let pct = -1;
+    try { pct = bridge.adjustVolume(dir); } catch (e) {}
+    return { text: pct >= 0 ? `Volume ${dir} — now about ${pct}%.`
+                             : 'I couldn\'t change the volume.' };
+  }
+  m = lower.match(/^set\s+(?:the\s+)?volume\s+to\s+(\d{1,3})(?:\s*(?:percent|%))?$/);
+  if (m) {
+    if (!bridge) return { text: NEEDS_APP };
+    if (typeof bridge.adjustVolume !== 'function') return { text: NEEDS_UPDATE };
+    let pct = -1;
+    try { pct = bridge.adjustVolume(m[1]); } catch (e) {}
+    return { text: pct >= 0 ? `Volume set to about ${pct}%.`
+                             : 'I couldn\'t set the volume.' };
+  }
+  if (/^(mute|unmute)(?: the)?(?: volume| sound| phone)?$/.test(lower)) {
+    const dir = lower.startsWith('un') ? 'unmute' : 'mute';
+    if (!bridge) return { text: NEEDS_APP };
+    if (typeof bridge.adjustVolume !== 'function') return { text: NEEDS_UPDATE };
+    let pct = -1;
+    try { pct = bridge.adjustVolume(dir); } catch (e) {}
+    return { text: pct >= 0
+      ? (dir === 'mute' ? 'Media volume muted.' : `Unmuted — volume about ${pct}%.`)
+      : 'I couldn\'t change the volume.' };
+  }
+  m = lower.match(/^(?:turn\s+)?(?:the\s+)?brightness\s+(up|down)$/) ||
+      lower.match(/^(brighter|dimmer)$/) ||
+      lower.match(/^turn\s+(up|down)\s+(?:the\s+)?brightness$/);
+  if (m) {
+    const dir = (m[1] === 'up' || m[1] === 'brighter') ? 'up' : 'down';
+    if (!bridge) return { text: NEEDS_APP };
+    if (typeof bridge.adjustBrightness !== 'function') return { text: NEEDS_UPDATE };
+    let r = -1;
+    try { r = bridge.adjustBrightness(dir); } catch (e) {}
+    return { text: r === 1 ? `Brightness ${dir}.`
+      : r === 0 ? 'Android needs special permission for me to change ' +
+          'brightness directly, so I opened Display settings — drag the slider there.'
+      : 'I couldn\'t open Display settings.' };
+  }
+
+  /* ----- toggles Android won't let apps flip directly ----- */
+  m = lower.match(/^turn\s+(on|off)\s+(?:the\s+)?(wi-?fi|bluetooth|airplane mode|flight mode|location|gps|mobile data)$/);
+  if (m) {
+    const name = m[2].replace('wi-fi', 'wifi');
+    const [key, label] = SETTINGS_SCREENS[name] || ['settings', 'Settings'];
+    const panelKey = key === 'wifi' ? 'wifi-panel' : key;
+    return openSettingsReply(panelKey, label,
+      `Android doesn't let apps turn ${label} ${m[1]} directly, ` +
+      `so use the toggle there.`);
+  }
+
+  /* ----- settings screens ----- */
+  m = t.match(/^(?:open|show|go to)\s+(?:the\s+)?(.+?)\s+settings(?:\s+for\s+(.+))?$/i);
+  if (m) {
+    const name = m[1].trim().toLowerCase();
+    if (m[2]) /* "open app settings for YouTube" */
+      return openSettingsReply('app:' + m[2].trim(), m[2].trim() + ' app');
+    if (name === 'settings' || name === '')
+      return openSettingsReply('settings', 'Settings');
+    const hit = SETTINGS_SCREENS[name];
+    if (hit) return openSettingsReply(hit[0], hit[1]);
+    return { text: `I don't know a "${m[1].trim()}" settings screen. I can open: ` +
+      'Wi-Fi, Bluetooth, Display, Sound, Airplane mode, Apps, Battery, ' +
+      'Location, Notifications, Mobile data, Accessibility, Storage, Security.' };
+  }
+  if (/^(?:open|show|go to)\s+(?:the\s+)?settings$/.test(lower))
+    return openSettingsReply('settings', 'Settings');
+
+  /* ----- open apps ----- */
+  m = t.match(/^(?:open|launch|start|go to)\s+(?:the\s+)?(.+?)(?:\s+app)?(?:\s+please)?$/i);
+  if (m) {
+    const target = m[1].trim();
+    const tl = target.toLowerCase();
+    const notApps = ['a', 'an', 'timer', 'alarm', 'reminder', 'conversation',
+      'chat', 'live', 'image', 'photo', 'file', 'link', 'website', 'page',
+      'door', 'doors'];
+    if (target.split(/\s+/).length <= 4 && !notApps.includes(tl.split(/\s+/)[0]) &&
+        !target.includes('?')) {
+      if (!bridge)
+        return { text: `I can't open ${target} from here. ${NEEDS_APP}` };
+      if (typeof bridge.openApp !== 'function') return { text: NEEDS_UPDATE };
+      let ok = false;
+      try { ok = !!bridge.openApp(target); } catch (e) {}
+      return { text: ok ? `Opening ${target}…`
+        : `I couldn't find an app called "${target}" on this phone. ` +
+          'Check the name matches the label under its icon.' };
+    }
+  }
+  return null;
+}
+
 /* ---------- send flow ---------- */
 let busy = false;
 async function send(text) {
@@ -1325,6 +2083,16 @@ async function send(text) {
      install reminder (see PWA install section) */
   const installNagCount = noteInstallNagMessage();
   try {
+    const device = handleDeviceCommand(text);
+    if (device) {
+      const msg = { role: 'bot', text: device.text };
+      if (device.kind) { msg.kind = device.kind; msg.sms = device.sms;
+        msg.smsState = device.smsState; }
+      pushMessage(chat, msg);
+      await renderMessage(msg);
+      speak(msg.text);
+      botMsg = msg;
+    } else {
     const prompt = imageGenPrompt(text);
     // Learning commands always go to the built-in brain so name/facts/
     // taught topics are remembered no matter which model is selected.
@@ -1349,6 +2117,7 @@ async function send(text) {
       await renderMessage(msg);
       speak(msg.text);
       botMsg = msg;
+    }
     }
   } catch (e) {
     const msg = { role: 'bot', text: 'Something went wrong on my end. Try asking again.' };
@@ -1643,7 +2412,8 @@ const VOICE_PRIVACY_TEXT =
   'Atlas does not save or share your voice data. Audio is only used ' +
   'to interpret your request. Your device/browser speech-recognition ' +
   'service processes the audio to turn it into text; Atlas itself ' +
-  'stores nothing.';
+  'stores nothing. In the Android full app, “Hey Atlas” wake-word ' +
+  'listening runs entirely on your phone — wake audio never leaves the device.';
 /* Desktop full app is still in testing and its binaries are NOT on
    the site (Linux build alone exceeds the 25 MB site file limit), so
    the desktop option is shown as coming soon with NO download link —
@@ -2132,6 +2902,45 @@ function renderSettings() {
     b.textContent = label; b.addEventListener('click', fn); return b;
   };
 
+  /* how Atlas works (Charlie 2026-12-11: simplified but deep, short) */
+  const about = card('How Atlas works');
+  const aboutBody = document.createElement('div');
+  aboutBody.id = 'howAtlasWorks';
+  aboutBody.innerHTML =
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>Three brains.</b> Atlas has a built-in brain — knowledge topics, a ' +
+    'dictionary, math, and learning — that works on your device. Online, it can ' +
+    'also use a free smart model, or Gemini if you add your own free key ' +
+    '(the smartest option, and it can see photos).</p>' +
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>Answering.</b> Atlas checks its built-in brain first, then looks on the ' +
+    'web. If it still doesn\'t know, it says so honestly instead of making ' +
+    'something up — and writes the question down. Send that list in an export ' +
+    'and the answer gets added in a future update.</p>' +
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>“Hey Atlas”.</b> A tiny model on the phone listens only for that one ' +
+    'phrase. Sound stays on the phone and nothing is sent anywhere until it ' +
+    'triggers. It is off unless you turn it on.</p>' +
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>Privacy.</b> Chats, notes, and what Atlas learns stay on your device. ' +
+    'Exporting is always your choice. Voice is turned into text by your ' +
+    'device/browser speech service; Atlas stores no audio.</p>' +
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>Which version?</b> The <b>Android full app</b> can be your default ' +
+    'assistant, hear “Hey Atlas” even when locked, open apps and settings, ' +
+    'and help with notes and messages (always confirming before sending). ' +
+    'A fully offline bundle is coming. The <b>web app</b> has the same chat ' +
+    'and brain in your browser, installs instantly, and auto-updates. On ' +
+    '<b>iPhone</b>, use the web app plus the “Hey Siri, Atlas” shortcut; iOS ' +
+    'may clear a web app\'s saved files to free up space, so without Wi-Fi ' +
+    'or cell data offline use isn\'t guaranteed — open Atlas once while ' +
+    'online to reload it.</p>' +
+    '<p class="d" style="color:var(--muted);font-size:13px;line-height:1.55;">' +
+    '<b>Using it.</b> Type, tap the mic, or open Live for hands-free talk. ' +
+    'Teach it with “remember…”, ask for notes, tasks, and timers, and ' +
+    'install it from Settings below.</p>';
+  about.appendChild(aboutBody);
+
   /* models */
   const models = card('AI models');
   const defRow = row(models, 'Default model for new chats',
@@ -2379,6 +3188,16 @@ function renderSettings() {
     'Chats, learning, and profile as a JSON file. Your Gemini key is never included. ' +
     'If you want, you can send an export to Charlie to help improve future Atlas updates — only if you choose to.');
   expRow.appendChild(btn('Export', doExport));
+  const unknowns = unknownQuestions();
+  const unkRow = row(data, `Questions Atlas couldn't answer (${unknowns.length})`,
+    unknowns.length
+      ? unknowns.slice(-10).map(u => '• ' + u.q + (u.count > 1 ? ` (×${u.count})` : '')).join('\n') +
+        '\nSaved only on this device, never sent anywhere. They are included in Export — send an export to Charlie/Jarvis and they get added in the next update.'
+      : 'None yet. When Atlas can\'t answer something, it is saved here (only on this device) so it can be added in the next update.');
+  unkRow.appendChild(btn('Copy list', () => {
+    const txt = unknowns.map(u => u.q).join('\n');
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+  }));
   const impRow = row(data, 'Import Atlas data',
     'Restore chats, learning, and profile from an export file.');
   impRow.appendChild(btn('Import', () => $('#importInput').click()));
@@ -2395,6 +3214,9 @@ async function clearAllData() {
     localStorage.removeItem(GEMINI_KEY_KEY);
     localStorage.removeItem(INSTALL_MSG_COUNT_KEY);
     localStorage.removeItem(LISTENING_KEY);
+    localStorage.removeItem(NOTES_KEY);
+    localStorage.removeItem(UNKNOWN_KEY);
+    atlasNotes = [];
     stopWakeListening();
     document.cookie = 'atlasAIName=;max-age=0;path=/;SameSite=Lax';
   } catch (e) {}
@@ -2422,6 +3244,8 @@ function exportData() {
     /* install reminders are system notices, not conversation — keep
        them out of exports (and they never enter model context, which
        only takes user/bot roles) */
+    notes: atlasNotes,
+    unknownQuestions: unknownQuestions(),
     chats: chatState.chats.map(c => ({ ...c, messages: c.messages.filter(
       m => m.kind !== 'install-reminder' && m.role !== 'system') }))
   };
@@ -2445,6 +3269,10 @@ async function importData(data) {
       m => m && m.kind !== 'install-reminder' && m.role !== 'system') })) };
   if (!chatState.chats.some(c => c.id === 'main'))
     chatState.chats.unshift({ id: 'main', title: 'Main chat', created: Date.now(), updated: Date.now(), messages: [] });
+  if (Array.isArray(data.notes)) {
+    atlasNotes = data.notes.filter(n => n && typeof n.text === 'string');
+    saveNotes();
+  }
   saveChats();
   await renderMessages();
   showView('chat');
@@ -2783,5 +3611,7 @@ window.__atlas = {
   openInstallChooser, closeInstallChooser, maybeOpenLiveFromHash,
   detectDevice, isDesktopShell, VOICE_PRIVACY_TEXT,
   listeningMode, setListeningMode, maybeShowListenChoice,
-  startWakeListening, stopWakeListening, wakeListeningActive
+  startWakeListening, stopWakeListening, wakeListeningActive,
+  handleDeviceCommand, autocorrectMessage, notes: () => atlasNotes,
+  unknownQuestions, logUnknown
 };
