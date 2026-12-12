@@ -1,0 +1,62 @@
+name: Atlas tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: test/package-lock.json
+
+      # Repo root holds the deployed site (GitHub Pages). Tests expect ../site.
+      - name: Stage site for tests
+        run: |
+          mkdir -p site
+          cp index.html app.js kb.json dictionary.json manifest.webmanifest sw.js icon.svg version.json site/
+
+      - name: Install test deps
+        working-directory: test
+        run: npm ci
+
+      - name: Install Chromium (headless shell)
+        working-directory: test
+        run: npx playwright-core install --with-deps chromium-headless-shell
+
+      - name: Locate Chromium
+        run: |
+          CHROME=$(find "$HOME/.cache/ms-playwright" -name "chrome-headless-shell" -type f | head -1)
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          echo "Using $CHROME"
+
+      - name: Benchmark (fails below 95% on any set)
+        run: node test/benchmark_atlas.js | tee benchmark.log
+
+      - name: Suite v5.2
+        run: node test/test_atlas_v5_2.js | tee suite-v5_2.log
+
+      - name: Suite phase2
+        run: node test/test_atlas_phase2.js | tee suite-phase2.log
+
+      - name: Suite commands
+        run: node test/test_atlas_commands.js | tee suite-commands.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-test-logs
+          path: "*.log"
+          if-no-files-found: ignore
