@@ -1362,6 +1362,7 @@ function cleanForSpeech(text) {
   t = t.replace(/^#{1,6}\s+/gm, '');                        // headings
   t = t.replace(/(\*\*|__|\*|_|`)/g, '');                   // markdown marks
   t = t.replace(/^\s*[-•]\s+/gm, '');                       // bullets
+  t = t.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' '); // never pronounce emojis
   t = t.replace(/\s+/g, ' ').trim();
   if (hadCode) t = (t ? t + ' ' : '') + 'I put the code in the chat for you.';
   if (t.length > 650) {
@@ -3096,12 +3097,12 @@ function renderSettings() {
     apk.href = 'atlas.apk'; apk.setAttribute('download', '');
     apk.textContent = 'Install full app';
     iRow.appendChild(apk);
-    const wRow = row(inst, 'Install web app',
+    const wRow = atlasInstalled() ? null : row(inst, 'Install web app',
       tv ? 'Limited on TV — most TV browsers cannot install web apps; ' +
            'this just shows the browser steps.'
          : 'Same features as Atlas in your browser, installs instantly ' +
            'with no download file, and updates automatically.');
-    wRow.appendChild(btn('Install web app', () => runWebInstallFlow()));
+    if (wRow) wRow.appendChild(btn('Install web app', () => runWebInstallFlow()));
     const allRow = row(inst, 'Compare both options',
       'See the full side-by-side differences for your ' + device.label + '.');
     const allBtn = btn('See install options', () => openInstallChooser());
@@ -3128,12 +3129,12 @@ function renderSettings() {
     privacyNote(siri);
   } else if (isDesktopOS(device)) {
     const inst = card('Install Atlas');
-    const wRow = row(inst, 'Install web app',
+    const wRow = atlasInstalled() ? null : row(inst, 'Install web app',
       'Same features as Atlas in your browser, installs instantly ' +
       'with no download file, and updates automatically.');
     const webBtn = btn('Install web app', () => runWebInstallFlow());
     webBtn.id = 'setInstallWebApp';
-    wRow.appendChild(webBtn);
+    if (wRow) wRow.appendChild(webBtn);
     const dRow = row(inst, 'Desktop app — coming soon',
       'The desktop app for ' + device.label + ' is still in testing ' +
       'and is not available to download yet. When it arrives it will ' +
@@ -3154,7 +3155,7 @@ function renderSettings() {
     privacyNote(inst);
   } else {
     const inst = card('Install Atlas');
-    const wRow = row(inst, 'Install web app',
+    const wRow = atlasInstalled() ? null : row(inst, 'Install web app',
       'Same features as Atlas in your browser, installs instantly, ' +
       'and updates automatically.');
     wRow.appendChild(btn('Install web app', () => runWebInstallFlow()));
