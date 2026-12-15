@@ -1,1 +1,1 @@
-{"apkUrl":"atlas.apk","appVersion":"1.2","notes":"Atlas now checks for app updates every time you open it. Microphone stays off by default.","versionCode":3}
+{"apkUrl":"atlas.apk","appVersion":"1.3","notes":"On-device \"Hey Atlas\" wake word (wake audio never leaves your phone), plus commands: open apps and settings, notes, and texts with confirmation before sending. Microphone stays off by default.","versionCode":4}

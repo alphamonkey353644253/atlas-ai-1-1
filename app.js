@@ -118,13 +118,15 @@ let KB = [], DICT = {}, byName = new Map();
 const DICT_COUNT = 12000; // dictionary.json entries (lazy-loaded on first define)
 let dictPromise = null;
 function loadDictionary() {
+  if (window.__ATLAS_DICT__) { DICT = window.__ATLAS_DICT__; return Promise.resolve(DICT); }
   if (!dictPromise) dictPromise = fetch('dictionary.json')
     .then(r => r.json()).then(d => { DICT = d; return d; })
     .catch(() => { dictPromise = null; return {}; });
   return dictPromise;
 }
 const dataReady = Promise.all([
-  fetch('kb.json').then(r => r.json()).then(d => { KB = d; })
+  window.__ATLAS_KB__ ? Promise.resolve().then(() => { KB = window.__ATLAS_KB__; })
+    : fetch('kb.json').then(r => r.json()).then(d => { KB = d; })
 ]).then(() => {
   for (const e of KB) {
     byName.set(norm(e.name), e);
@@ -719,12 +721,31 @@ function codeAnswer(text) {
 }
 
 /* ---------- the brain (returns text, or {text, code}) ---------- */
+/* Atlas build Dec 15: module commands (Waves 1-6, honest 7-10 scaffolds) */
+function atlasModuleCommand(text){
+  try{
+    const L=window.AtlasLogic,E=window.AtlasEveryday,Lib=window.AtlasLibrary,V=window.AtlasVoiceArcade,O=window.AtlasOfflineScaffold;
+    let m;
+    if(L&&(m=text.match(/^summari[sz]e(?: this)?:?\s+([\s\S]+)$/i))) return L.summarize(m[1],3)||'Nothing to summarize.';
+    if(L&&(m=text.match(/^(?:fix (?:the )?grammar|grammar fix)(?: of)?:?\s+([\s\S]+)$/i))){const r=L.grammarFix(m[1]);return r.text+(r.changes.length?`\n(${r.changes.length} fix${r.changes.length>1?'es':''}: ${r.changes.map(c=>c.from+' → '+c.to).join(', ')})`:'\n(No fixes needed.)');}
+    if(V&&/^whisper( to me)?[.!]?$/i.test(text.trim())){profile.whisper=true;saveProfile();return 'Okay, whispering now. Say "stop whispering" for normal voice.';}
+    if(V&&/^stop whispering[.!]?$/i.test(text.trim())){profile.whisper=false;saveProfile();return 'Normal voice back on.';}
+    if(V&&/^(show )?(voice options|voices|voice designer)[.!?]?$/i.test(text.trim())){try{showView('studio');}catch(e){} return 'Opened Studio — voice designer: '+V.VOICE_PRESETS.length+' voices — '+V.VOICE_PRESETS.slice(0,12).map(v=>v.name).join(', ')+', and more. Offline uses one simple voice.';}
+    if(V&&/^(open )?(atlas )?arcade[.!?]?$/i.test(text.trim())){const lv=V.generateLevels('atlas',0,10);try{showView('arcade');}catch(e){}return 'Opened Atlas Arcade (playable — Stickman Swing, Red Dot Tap, Puzzle): first 10 levels ready ('+lv.map(l=>l.type).join(', ')+'). More generate when you are 2 levels from the end. Phone: tap the red dot / on-screen controls. Computer: spacebar + arrow keys.';}
+    if(O&&/^(offline (mode|tiers|options)|going offline)[.!?]?$/i.test(text.trim())){try{showView('studio');}catch(e){} return 'Opened Studio — offline tiers: Full / Most / Limited, with fast, normal, or deep-think packages. Tell me trip length and storage and I will recommend one. Single-file Atlas works without the website.';}
+    if(Lib&&/^(open )?(my )?library[.!?]?$/i.test(text.trim())){try{showView('library');}catch(e){} return 'Opened My Library: documents auto-folder by subject, sketches stay sketches, long-press/right-click to download or delete, one-tap zip backup, AI Files folder + editable knows-about-you file. Files named line* are never auto-deleted.';}
+    if(L&&/^atlas stats[.!?]?$/i.test(text.trim())){const st=L.hiddenStats({memories:profile.facts||[],habits:[]});return `Hidden stats: ${st.thingsKnown} things known, ${st.habitPoints} habit points, level ${st.level}.`;}
+    if(O&&(m=text.match(/^can atlas (?:do )?(.+)\??$/i))){const c=O.capabilitiesFor('web').concat(O.capabilitiesFor('apk')).find(x=>m[1].toLowerCase().includes(x.id.replace(/-/g,' ')));if(c)return O.capabilityMessage?O.capabilityMessage(c.id):JSON.stringify(c);}
+  }catch(e){}
+  return null;
+}
 async function answer(rawText) {
   await dataReady;
   const text = rawText.trim();
   const t = norm(text);
   const name = profile.name;
 
+  const mod = atlasModuleCommand(text); if (mod) return mod;
   const code = codeAnswer(text);
   if (code) return code;
 
@@ -912,11 +933,15 @@ async function answer(rawText) {
 let currentView = 'chat';
 function showView(view) {
   currentView = view;
-  for (const [id, v] of [['chatView', 'chat'], ['feedView', 'feed'], ['filesView', 'files'], ['settingsView', 'settings']])
-    document.getElementById(id).classList.toggle('active', v === view);
+  for (const [id, v] of [['chatView', 'chat'], ['feedView', 'feed'], ['filesView', 'files'], ['settingsView', 'settings'], ['libraryView', 'library'], ['arcadeView', 'arcade'], ['everydayView', 'everyday'], ['studioView', 'studio']]) {
+    const elx = document.getElementById(id); if (elx) elx.classList.toggle('active', v === view);
+  }
   $('#navFeed').classList.toggle('active', view === 'feed');
   $('#navFiles').classList.toggle('active', view === 'files');
   $('#navSettings').classList.toggle('active', view === 'settings');
+  for (const [id, v] of [['navLibrary', 'library'], ['navArcade', 'arcade'], ['navEveryday', 'everyday'], ['navStudio', 'studio']]) {
+    const n = document.getElementById(id); if (n) n.classList.toggle('active', v === view);
+  }
   if (view === 'chat') {
     paintModelPicker();
     $('#viewTitle').textContent = activeChat().title;
@@ -930,6 +955,16 @@ function showView(view) {
     $('#viewTitle').textContent = 'Files';
     $('#viewSub').textContent = 'Uploads and files Atlas created';
     renderFiles();
+  } else if (['library', 'arcade', 'everyday', 'studio'].includes(view)) {
+    const titles = { library: ['My Library', 'Documents, sketches, AI Files, zip backup'],
+      arcade: ['Atlas Arcade', 'Playable mini-games, levels generate as you go'],
+      everyday: ['Everyday', 'Tasks, pantry, quiz, budget, focus, story'],
+      studio: ['Studio', 'Voices, whisper, offline, VR, models, plugins'] };
+    $('#viewTitle').textContent = titles[view][0];
+    $('#viewSub').textContent = titles[view][1];
+    const P = window.AtlasPanels;
+    if (P) { const body = document.getElementById(view + 'Body');
+      if (body) P['render' + view[0].toUpperCase() + view.slice(1)](body); }
   } else {
     $('#viewTitle').textContent = 'Settings';
     $('#viewSub').textContent = 'Models, voice, data, and knowledge';
@@ -1000,6 +1035,9 @@ $('#newChatBtn').addEventListener('click', newSideChat);
 $('#navFeed').addEventListener('click', () => showView('feed'));
 $('#navFiles').addEventListener('click', () => showView('files'));
 $('#navSettings').addEventListener('click', () => showView('settings'));
+for (const [id, v] of [['navLibrary', 'library'], ['navArcade', 'arcade'], ['navEveryday', 'everyday'], ['navStudio', 'studio']]) {
+  const n = document.getElementById(id); if (n) n.addEventListener('click', () => showView(v));
+}
 $('#mainChatBtn').addEventListener('click', () => switchChat('main'));
 $('#menuBtn').addEventListener('click', () => document.body.classList.toggle('side-open'));
 $('#scrim').addEventListener('click', () => document.body.classList.remove('side-open'));
@@ -1417,6 +1455,14 @@ function speakText(text) {
       if (i >= chunks.length) { speakResolve = null; resolve(); return; }
       const u = new SpeechSynthesisUtterance(chunks[i++].trim());
       u.lang = 'en-US'; u.rate = 1.0; u.pitch = 1.0;
+      try { const P = window.AtlasPanels, V = window.AtlasVoiceArcade;
+        if (P && P.getState) { const st = P.getState();
+          const preset = V && V.getVoicePreset(st.voicePresetId);
+          if (preset) { u.pitch = Math.min(2, Math.max(0, preset.pitch || 1));
+            u.rate = Math.min(2, Math.max(0.5, preset.rate || 1)); }
+          if (st.whisper || profile.whisper) { u.volume = 0.15; u.rate *= 0.85; }
+        } else if (profile.whisper) { u.volume = 0.15; u.rate = 0.85; }
+      } catch (e) {}
       const voice = cachedVoice || pickBestVoice();
       if (voice) u.voice = voice;
       u.onend = next;
@@ -2084,6 +2130,14 @@ async function send(text) {
      install reminder (see PWA install section) */
   const installNagCount = noteInstallNagMessage();
   try {
+    const modReply = atlasModuleCommand(text);
+    if (modReply) {
+      const msg = { role: 'bot', text: modReply };
+      pushMessage(chat, msg);
+      await renderMessage(msg);
+      speak(msg.text);
+      botMsg = msg;
+    } else {
     const device = handleDeviceCommand(text);
     if (device) {
       const msg = { role: 'bot', text: device.text };
@@ -2118,6 +2172,7 @@ async function send(text) {
       await renderMessage(msg);
       speak(msg.text);
       botMsg = msg;
+    }
     }
     }
   } catch (e) {
@@ -3614,5 +3669,6 @@ window.__atlas = {
   listeningMode, setListeningMode, maybeShowListenChoice,
   startWakeListening, stopWakeListening, wakeListeningActive,
   handleDeviceCommand, autocorrectMessage, notes: () => atlasNotes,
-  unknownQuestions, logUnknown
+  unknownQuestions, logUnknown, atlasModuleCommand,
+  modules: () => ({logic:!!window.AtlasLogic,everyday:!!window.AtlasEveryday,library:!!window.AtlasLibrary,voiceArcade:!!window.AtlasVoiceArcade,offline:!!window.AtlasOfflineScaffold})
 };

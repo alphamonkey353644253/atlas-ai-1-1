@@ -1,6 +1,6 @@
-const CACHE = 'atlas-ai-v5-2';
+const CACHE = 'atlas-ai-v5-3';
 const SHELL = ['./', 'index.html', 'app.js', 'kb.json', 'manifest.webmanifest', 'icon.svg',
-  'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+  'modules/atlas-logic.js','modules/atlas-everyday.js','modules/atlas-library.js','modules/atlas-voice-arcade.js','modules/atlas-offline-scaffold.js','modules/atlas-panels.js','icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 // dictionary.json is lazy-loaded on first define, then runtime-cached.
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
