@@ -9,7 +9,7 @@
   function defaultState() {
     return { tasks: [], pantry: null, budget: null, library: [], knows: [],
       voicePresetId: 'voice-1', customVoices: [], whisper: false,
-      arcadeLevel: 0, arcadeBest: 0, offlineTier: 'most', offlineMode: 'normal',
+      arcadeLevel: 0, arcadeBest: 0, offlineTier: 'most', offlineMode: 'normal', offlineChoice: null,
       plugins: [], installedModels: [], focusOn: false, hyperspeed: false,
       homework: [], vrPlace: 'home-room' };
   }
@@ -113,7 +113,45 @@
     if (ok) { s.tiles[blank] = s.tiles[idx]; s.tiles[idx] = 0; s.moves++; } return ok; }
   function puzzleSolved(s) { return s.tiles.every(function (t, i) {
     return t === (i + 1) % s.tiles.length; }); }
-  var api = { KEY: KEY, defaultState: defaultState, mergeState: mergeState,
+
+  var OFFLINE_OPTIONS = [
+    { id: 'normal', label: 'Normal offline', blurb: 'Multi-file: Atlas caches itself in this browser (service worker). Open the website/app offline, no file to keep track of.' },
+    { id: 'single-file', label: 'Single-file HTML', blurb: 'Downloads one atlas-single-file.html file to your Downloads folder. Open that file anywhere, even with no internet and no website.' }
+  ];
+  function downloadSingleFile() {
+    return fetch('atlas-single-file.html').then(function (r) {
+      if (!r.ok) throw new Error('single-file download failed: ' + r.status);
+      return r.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = 'atlas-single-file.html';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      return { ok: true, filename: 'atlas-single-file.html', bytes: blob.size };
+    });
+  }
+  function enableNormalOffline() {
+    var assets = ['./','index.html','app.js','kb.json','dictionary.json','manifest.webmanifest','icon.svg',
+      'modules/atlas-logic.js','modules/atlas-everyday.js','modules/atlas-library.js',
+      'modules/atlas-voice-arcade.js','modules/atlas-offline-scaffold.js','modules/atlas-panels.js'];
+    var sw = ('serviceWorker' in navigator)
+      ? navigator.serviceWorker.register('sw.js').then(function(){return true;}).catch(function(){return false;})
+      : Promise.resolve(false);
+    return sw.then(function (registered) {
+      if (!('caches' in window)) return { ok: registered, cached: 0, serviceWorker: registered };
+      return caches.open('atlas-ai-v5-3').then(function (c) {
+        return Promise.all(assets.map(function (u) {
+          return c.add(u).then(function(){return 1;}).catch(function(){return 0;});
+        })).then(function (r) {
+          var n = r.reduce(function(a,b){return a+b;},0);
+          return { ok: n > 0, cached: n, total: assets.length, serviceWorker: registered };
+        });
+      });
+    });
+  }
+  var api = { KEY: KEY, OFFLINE_OPTIONS: OFFLINE_OPTIONS,
+    downloadSingleFile: downloadSingleFile, enableNormalOffline: enableNormalOffline, defaultState: defaultState, mergeState: mergeState,
     crc32: crc32, makeZip: makeZip, swingInit: swingInit, swingStep: swingStep,
     tapInit: tapInit, tapNext: tapNext, tapHit: tapHit, puzzleInit: puzzleInit,
     puzzleShuffle: puzzleShuffle, puzzleMove: puzzleMove, puzzleSolved: puzzleSolved };
@@ -527,9 +565,27 @@
       mr.append(btn((state.offlineMode === mode ? '✓ ' : '') + mode, function () {
         state.offlineMode = mode; save(); api.renderStudio(body); }));
     });
-    note(offline, 'Trip flow: tell Atlas trip length + storage in chat ("offline mode") ' +
-      'for a recommendation. Single-file Atlas (atlas-single-file.html) works without ' +
-      'the website, brain included (kb + dictionary inlined, ~1.6 MB).');
+    note(offline, 'Pick ONE of two ways to use Atlas offline:');
+    var status = el('div', 'panel-note', state.offlineChoice ?
+      'Chosen: ' + state.offlineChoice : 'Not set up yet.');
+    OFFLINE_OPTIONS.forEach(function (opt) {
+      var rr = row(offline);
+      rr.append(el('span', 'panel-grow', (state.offlineChoice === opt.id ? '✓ ' : '') +
+        opt.label + ' — ' + opt.blurb));
+      rr.append(btn(opt.id === 'single-file' ? 'Download single-file HTML' : 'Turn on normal offline',
+        function () {
+          status.textContent = 'Working…';
+          var job = opt.id === 'single-file' ? downloadSingleFile() : enableNormalOffline();
+          job.then(function (r) {
+            state.offlineChoice = opt.id; save();
+            status.textContent = opt.id === 'single-file'
+              ? 'Downloaded atlas-single-file.html (' + Math.round(r.bytes/1024) + ' KB) — check your Downloads folder, then open that file offline.'
+              : 'Normal offline on: cached ' + r.cached + '/' + r.total + ' files in this browser. Open Atlas offline from the same website/app.';
+          }).catch(function (e) { status.textContent = 'Failed: ' + e.message; });
+        }));
+    });
+    offline.append(status);
+    note(offline, 'Trip flow: tell Atlas trip length + storage in chat ("offline mode") for a recommendation.');
     var vrCard = card(body, 'VR goggle view');
     note(vrCard, 'Split-screen stereo for phone-in-goggles. Camera passthrough is ' +
       'ask-first and only while VR is on; without a camera you get a virtual place. ' +
