@@ -542,6 +542,232 @@
       memoriesKept: keptMem, memoriesDropped: droppedMem };
   }
 
+  /* ---------- Math question solver (general patterns, no eval) ----------
+     Handles percent-of, powers, squares/roots, triangle third angle,
+     averages, fractions-of, and plain arithmetic with word operators.
+     Returns {ok, value, explanation} or null when it is not confident
+     the text is a math question (callers then try the knowledge base). */
+  function evalArithmetic(expr) {
+    var tokens = s(expr).replace(/×/g, '*').replace(/÷/g, '/')
+      .match(/\d+(?:\.\d+)?|[+\-*/^%()]/g);
+    if (!tokens) return null;
+    var pos = 0;
+    function peek() { return tokens[pos]; }
+    function parseExpr() {
+      var v = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        var op = tokens[pos++], r = parseTerm();
+        v = op === '+' ? v + r : v - r;
+      }
+      return v;
+    }
+    function parseTerm() {
+      var v = parsePower();
+      while (peek() === '*' || peek() === '/') {
+        var op = tokens[pos++], r = parsePower();
+        if (op === '/' && r === 0) throw new Error('div0');
+        v = op === '*' ? v * r : v / r;
+      }
+      return v;
+    }
+    function parsePower() {           // ^ is right-associative
+      var base = parseFactor();
+      if (peek() === '^') { pos++; return Math.pow(base, parsePower()); }
+      return base;
+    }
+    function parseFactor() {
+      var t = tokens[pos++];
+      if (t === '(') { var v = parseExpr(); if (tokens[pos++] !== ')') throw new Error('paren'); return postfix(v); }
+      if (t === '-') return -parseFactor();
+      if (t === '+') return parseFactor();
+      var n = Number(t);
+      if (!isFinite(n)) throw new Error('bad token ' + t);
+      return postfix(n);
+    }
+    function postfix(v) {             // 50% means 0.5 inside an expression
+      while (peek() === '%') { pos++; v = v / 100; }
+      return v;
+    }
+    try {
+      var value = parseExpr();
+      return pos === tokens.length && isFinite(value) ? value : null;
+    } catch (e) { return null; }
+  }
+  function mathResult(value, explanation) {
+    if (value == null || !isFinite(value)) return null;
+    var rounded = Math.round(value * 1e10) / 1e10;
+    return { ok: true, value: rounded, explanation: explanation };
+  }
+  function solveMathQuestion(text) {
+    var t = s(text).toLowerCase().replace(/,/g, '').trim();
+    var m;
+    // Triangle: two known angles -> third (angles sum to 180 degrees)
+    if (/\btriangle\b/.test(t) && /\b(third|other|remaining|missing)\b/.test(t)) {
+      var nums = (t.match(/-?\d+(?:\.\d+)?/g) || []).map(Number)
+        .filter(function (n) { return n > 0 && n < 180; });
+      if (nums.length >= 2) {
+        var third = 180 - nums[0] - nums[1];
+        if (third > 0) return mathResult(third,
+          'Triangle angles add to 180 degrees: 180 - ' + nums[0] + ' - ' + nums[1] + ' = ' + third + ' degrees.');
+      }
+      return null;
+    }
+    // Percent of a number: "15% of 200", "15 percent of 200"
+    m = t.match(/(-?\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(-?\d+(?:\.\d+)?)/);
+    if (m) return mathResult(Number(m[1]) / 100 * Number(m[2]),
+      m[1] + '% of ' + m[2] + ' = ' + m[1] + '/100 x ' + m[2] + '.');
+    // Increase / decrease by a percent
+    m = t.match(/\b(increase|decrease|reduce)\s+(-?\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)\s*(?:%|percent)/);
+    if (m) {
+      var sign = m[1] === 'increase' ? 1 : -1;
+      return mathResult(Number(m[2]) * (1 + sign * Number(m[3]) / 100),
+        m[2] + (sign > 0 ? ' increased' : ' decreased') + ' by ' + m[3] + '%.');
+    }
+    // Fraction of a number: "3/4 of 80"
+    m = t.match(/(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)/);
+    if (m && Number(m[2]) !== 0) return mathResult(Number(m[1]) / Number(m[2]) * Number(m[3]),
+      m[1] + '/' + m[2] + ' of ' + m[3] + '.');
+    // Powers: "2 to the power of 10", "2 raised to 10", "9 squared", "5 cubed"
+    m = t.match(/(-?\d+(?:\.\d+)?)\s+(?:to the power of|raised to(?: the power of)?)\s+(-?\d+(?:\.\d+)?)/);
+    if (m) return mathResult(Math.pow(Number(m[1]), Number(m[2])),
+      m[1] + ' to the power of ' + m[2] + '.');
+    m = t.match(/(-?\d+(?:\.\d+)?)\s+(squared|cubed)\b/);
+    if (m) return mathResult(Math.pow(Number(m[1]), m[2] === 'squared' ? 2 : 3),
+      m[1] + ' ' + m[2] + ' = ' + m[1] + ' x ' + m[1] + (m[2] === 'cubed' ? ' x ' + m[1] : '') + '.');
+    // Roots: "square root of 81", "cube root of 27"
+    m = t.match(/\b(square|cube) root of\s+(-?\d+(?:\.\d+)?)/);
+    if (m) {
+      var rootVal = m[1] === 'square' ? Math.sqrt(Number(m[2])) : Math.cbrt(Number(m[2]));
+      return mathResult(rootVal, 'The ' + m[1] + ' root of ' + m[2] + '.');
+    }
+    // Average / mean of a list: "average of 4, 8 and 9" (commas already stripped)
+    m = t.match(/\b(?:average|mean) of\s+([\d.\s]+(?:and\s+[\d.]+)?)/);
+    if (m) {
+      var list = (m[1].match(/\d+(?:\.\d+)?/g) || []).map(Number);
+      if (list.length >= 2) {
+        var sum = list.reduce(function (a, b) { return a + b; }, 0);
+        return mathResult(sum / list.length,
+          'Average of ' + list.join(', ') + ' = ' + sum + ' / ' + list.length + '.');
+      }
+    }
+    // Plain arithmetic, incl. word operators. The whole remainder must be
+    // arithmetic, so fact questions containing numbers are not hijacked.
+    var expr = t.replace(/^(what is|what's|calculate|compute|how much is|solve)\s+/, '')
+      .replace(/\?+$/, '').trim()
+      .replace(/\bmultiplied by\b/g, '*').replace(/\btimes\b/g, '*')
+      .replace(/\bdivided by\b/g, '/').replace(/\bplus\b/g, '+')
+      .replace(/\bminus\b/g, '-')
+      .replace(/(\d)\s*x\s*(\d)/g, '$1*$2');
+    if (/^[\d\s.+\-*/^%()]+$/.test(expr) && /\d/.test(expr) && /[+\-*/^%]/.test(expr)) {
+      var v = evalArithmetic(expr);
+      if (v != null) return mathResult(v, expr.replace(/\s+/g, ' ') + ' = ' + (Math.round(v * 1e10) / 1e10) + '.');
+    }
+    return null;
+  }
+
+  /* ---------- Knowledge-base search (general retrieval) ----------
+     Whole-word matching with light stemming, IDF weighting (rare words
+     count more), field weights (name/alias > props > definition), exact
+     name/alias phrase bonus, and small abbreviation expansion. Below the
+     confidence threshold it returns null — an honest unknown, no guess.
+     kb entries: {name, aliases[], chain[], def, props{}}. */
+  var KB_STOP = {};
+  ('what is the a an of in on to for did do does who which how many much are was were at by from ' +
+   'it its this that with as or and be can you tell me about commonly called named known stand mean call common nam')
+    .split(' ').forEach(function (w) { KB_STOP[w] = true; });
+  var KB_SYNONYMS = { const: ['constant'], constant: ['const'],
+    js: ['javascript'], javascript: ['js'], tv: ['television'],
+    television: ['tv'], pc: ['computer'], photo: ['photograph'] };
+  function kbStem(w) {
+    if (w.length > 4 && /ies$/.test(w)) w = w.slice(0, -3) + 'y';
+    else if (w.length > 6 && /ing$/.test(w)) w = w.slice(0, -3);
+    else if (w.length > 5 && /ed$/.test(w)) w = w.slice(0, -2);
+    else if (w.length > 4 && /es$/.test(w)) w = w.slice(0, -2);
+    else if (w.length > 3 && /s$/.test(w) && !/ss$/.test(w)) w = w.slice(0, -1);
+    if (w.length > 4 && /e$/.test(w)) w = w.slice(0, -1);
+    return w;
+  }
+  function kbTokens(text) {
+    return norm(text).split(' ').filter(Boolean).map(kbStem);
+  }
+  function searchKnowledgeBase(question, kb) {
+    if (!Array.isArray(kb) || !kb.length) return null;
+    var qNorm = ' ' + norm(question) + ' ';
+    var qTokens = [];
+    kbTokens(question).forEach(function (tok) {
+      if (KB_STOP[tok] || tok.length < 2) return;
+      if (qTokens.indexOf(tok) < 0) qTokens.push(tok);
+      (KB_SYNONYMS[tok] || []).forEach(function (syn) {
+        var st = kbStem(syn);
+        if (qTokens.indexOf(st) < 0) qTokens.push(st);
+      });
+    });
+    if (!qTokens.length) return null;
+    // Document frequency for IDF, over all searchable fields.
+    var fields = kb.map(function (e) {
+      var propsText = Object.keys(e.props || {}).map(function (k) {
+        return k + ' ' + e.props[k];
+      }).join(' ');
+      return {
+        entry: e,
+        name: kbTokens(e.name),
+        alias: kbTokens((e.aliases || []).join(' ')),
+        chain: kbTokens((e.chain || []).join(' ')),
+        props: kbTokens(propsText),
+        def: kbTokens(e.def || '')
+      };
+    });
+    var df = {};
+    fields.forEach(function (f) {
+      var seen = {};
+      ['name', 'alias', 'chain', 'props', 'def'].forEach(function (k) {
+        f[k].forEach(function (tok) { seen[tok] = true; });
+      });
+      Object.keys(seen).forEach(function (tok) { df[tok] = (df[tok] || 0) + 1; });
+    });
+    function idf(tok) { return Math.log(1 + kb.length / (1 + (df[tok] || 0))); }
+    var FIELD_W = { name: 6, alias: 5, props: 2.5, chain: 2, def: 1.5 };
+    var best = null, bestScore = 0, bestMatched = 0;
+    fields.forEach(function (f) {
+      var score = 0, matched = 0;
+      qTokens.forEach(function (tok) {
+        var w = 0;
+        ['name', 'alias', 'props', 'chain', 'def'].forEach(function (k) {
+          if (f[k].indexOf(tok) >= 0) w = Math.max(w, FIELD_W[k]);
+        });
+        if (w > 0) { matched++; score += w * (0.5 + idf(tok) / 4); }
+      });
+      // Exact name/alias phrase in the question is a strong signal, but a
+      // single common word ("sun", "ocean") must not outrank an entry that
+      // matches the whole question — scale single words by rarity (IDF).
+      [f.entry.name].concat(f.entry.aliases || []).forEach(function (phrase) {
+        var p = norm(phrase);
+        if (p.length >= 3 && qNorm.indexOf(' ' + p + ' ') >= 0) {
+          var pw = p.split(' ');
+          // Multiword phrases earn a big bonus. A single-word name/alias
+          // exactly in the question is an identity signal, scaled by
+          // rarity so common words (sun/ocean) cannot outrank an entry
+          // matching the whole question.
+          if (pw.length >= 2) score += 10 + pw.length * 4;
+          else score += 1 + idf(kbStem(pw[0])) / 2;
+        }
+      });
+      if (matched) score *= 0.4 + 0.6 * (matched / qTokens.length);
+      if (score > bestScore) { bestScore = score; best = f.entry; bestMatched = matched; }
+    });
+    // Honest-unknown gate: need a real signal, not one common word.
+    if (!best || bestScore < 8 || bestMatched === 0) return null;
+    var answer = best.def || best.name;
+    if (best.aliases && best.aliases.length)
+      answer += ' Also known as: ' + best.aliases.join(', ') + '.';
+    var propBits = Object.keys(best.props || {}).map(function (k) {
+      return k + ': ' + best.props[k];
+    });
+    if (propBits.length) answer += ' ' + propBits.join('; ') + '.';
+    return { entry: best, score: Math.round(bestScore * 10) / 10,
+      matched: bestMatched, answer: answer };
+  }
+
   return { version: VERSION, parseIntent: parseIntent, extractSlots: extractSlots,
     resolvePronouns: resolvePronouns, makePlan: makePlan, verifyPlan: verifyPlan,
     checkConflicts: checkConflicts, assignResource: assignResource, selfCheck: selfCheck,
@@ -551,5 +777,7 @@
     isChangelogVisible: isChangelogVisible, visibleChangelog: visibleChangelog,
     hiddenStats: hiddenStats, hyperspeedFlag: hyperspeedFlag, toggleHyperspeed: toggleHyperspeed,
     createOfflineQueue: createOfflineQueue, enqueue: enqueue, dequeue: dequeue,
-    forgetPoint: forgetPoint, sentencesOf: sentencesOf };
+    forgetPoint: forgetPoint, sentencesOf: sentencesOf,
+    evalArithmetic: evalArithmetic, solveMathQuestion: solveMathQuestion,
+    searchKnowledgeBase: searchKnowledgeBase };
 });
