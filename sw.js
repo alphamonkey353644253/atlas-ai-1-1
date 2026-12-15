@@ -1,4 +1,4 @@
-const CACHE = 'atlas-ai-v5-3';
+const CACHE = 'atlas-ai-v5-4';
 const SHELL = ['./', 'index.html', 'app.js', 'kb.json', 'manifest.webmanifest', 'icon.svg',
   'modules/atlas-logic.js','modules/atlas-everyday.js','modules/atlas-library.js','modules/atlas-voice-arcade.js','modules/atlas-offline-scaffold.js','modules/atlas-panels.js','icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 // dictionary.json is lazy-loaded on first define, then runtime-cached.

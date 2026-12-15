@@ -1,6 +1,6 @@
 'use strict';
 /* Atlas AI v5.2 — black/gray UI, main chat + side chats, feed, image
-   generation (free Pollinations service), files (IndexedDB), export/import.
+   files (IndexedDB), export/import. Built-in brain only by default.
    Brain: built-in knowledge base, dictionary, learning, Wikipedia fallback.
    Image labeling + OCR lazy-load from CDN. Voice via Web Speech API.
    No autocorrect anywhere. No accounts — everything stays on this device. */
@@ -14,9 +14,14 @@ const PROFILE_KEY = 'atlasAIProfileV1';
    ~20:34, reverted ~20:40): fresh/cleared profiles start with
    voice:false; a saved profile below overwrites it, so anyone who
    explicitly toggled voice on stays on. */
-let profile = { name: '', voice: false, model: 'luna', defaultModel: 'auto',
-                imageModel: 'sana', learned: {}, webLearned: {}, facts: [] };
+let profile = { name: '', voice: false, model: 'atlas', defaultModel: 'auto',
+                imageModel: '', learned: {}, webLearned: {}, facts: [] };
 try { Object.assign(profile, JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}')); } catch (e) {}
+/* Migration (Dec 15): removed external free-model/image service.
+   Keep all user data; only stale model choices fall back to built-in. */
+if (profile.model && profile.model !== 'atlas' && profile.model !== 'gemini') profile.model = 'atlas';
+if (profile.defaultModel && !['auto','atlas','gemini'].includes(profile.defaultModel)) profile.defaultModel = 'auto';
+delete profile.imageModel;
 /* Gemini key: separate localStorage entry, NEVER in profile or exports. */
 const GEMINI_KEY_KEY = 'atlasGeminiKeyV1';
 const getGeminiKey = () => { try { return localStorage.getItem(GEMINI_KEY_KEY) || ''; } catch (e) { return ''; } };
@@ -36,6 +41,8 @@ if (!Array.isArray(chatState.chats)) chatState.chats = [];
 if (!chatState.chats.some(c => c.id === 'main'))
   chatState.chats.unshift({ id: 'main', title: 'Main chat', created: Date.now(), updated: Date.now(), messages: [] });
 if (!chatState.chats.some(c => c.id === chatState.activeId)) chatState.activeId = 'main';
+for (const c of chatState.chats)
+  if (c && c.model && c.model !== 'atlas' && c.model !== 'gemini') c.model = 'atlas';
 function saveChats() {
   try { localStorage.setItem(CHATS_KEY, JSON.stringify(chatState)); } catch (e) {}
 }
@@ -752,7 +759,7 @@ async function answer(rawText) {
   let m = text.match(/^(?:hi[,!]?\s*)?(?:my name is|i am|i'm|call me)\s+([A-Za-z][A-Za-z'-]{0,30})\.?$/i);
   if (m && !/^(happy|sad|tired|hungry|bored|fine|good|ok|okay|here|sorry|not|sure|ready)$/i.test(m[1])) {
     profile.name = cap(m[1]); saveProfile();
-    return `Nice to meet you, ${profile.name}! I'll remember that on this device. Ask me anything, show me a photo, or ask me to generate an image.`;
+    return `Nice to meet you, ${profile.name}! I'll remember that on this device. Ask me anything or show me a photo.`;
   }
   if (/^(what('s| is) my name|do you know my name|who am i)\??$/.test(t))
     return name ? `You're ${name}. I remembered!` :
@@ -772,31 +779,30 @@ async function answer(rawText) {
   }
   if (/^forget everything\.?$/.test(t)) {
     profile = { name: '', voice: profile.voice, model: profile.model,
-      defaultModel: profile.defaultModel, imageModel: profile.imageModel,
+      defaultModel: profile.defaultModel,
       learned: {}, webLearned: {}, facts: [] }; saveProfile();
     return "Done — I've forgotten your name, facts, and everything you taught me on this device.";
   }
 
   if (/^(hi|hello|hey|yo|hiya|howdy|sup|hi there|hello there|hey there|good (morning|afternoon|evening))[!.\s]*$/.test(t))
-    return `Hey${name ? ' ' + name : ''}! I'm Atlas. Ask me a question, upload a photo, ask me to generate an image, or tap the mic and talk to me.`;
+    return `Hey${name ? ' ' + name : ''}! I'm Atlas. Ask me a question, upload a photo, tap the mic and talk to me.`;
   if (/how are you/.test(t)) return "Running at full power and happy to help. How are you?";
   if (/^(thanks|thank you|thx|cool|awesome|nice|great)[!.]*$/.test(t))
     return "Anytime! What else can I do for you?";
   if (/^(bye|goodbye|see you|gtg)[!.]*$/.test(t))
     return `See you later${name ? ', ' + name : ''}! I'll remember you on this device.`;
   if (/who are you|your name|are you (an? )?(ai|robot|chatgpt|human)/.test(t))
-    return "I'm Atlas AI — a friendly AI that runs right in your browser. I'm not a giant language model like ChatGPT; I use a built-in knowledge base, a dictionary, image recognition, image generation, and Wikipedia lookups. I also learn from you and remember you on this device.";
+    return "I'm Atlas AI — a friendly AI that runs right in your browser. I'm not a giant language model like ChatGPT; I use a built-in knowledge base, a dictionary, image recognition and Wikipedia lookups. I also learn from you and remember you on this device.";
   if (/what can you do|help|abilities|features/.test(t) && t.length < 60)
     return ["Here's what I can do:",
       "• Answer questions (\"What is a black hole?\", \"What's the capital of Japan?\")",
-      "• Generate images (\"Generate an image of a robot drinking coffee\")",
       "• Recognize photos and read text in them — upload or paste an image",
       "• Define words from my built-in dictionary (\"Define gravity\")",
       "• Search the web across several sources when I don't know something, then remember it",
       "• Atlas Live — tap Live (top left) to have a real voice conversation: talk, and Atlas talks back",
       "• Write starter code files (\"Write a Python program\") and save them to Files",
       "• Side chats for topics, a Feed with news and project ideas, and a Files section",
-      "• AI models: tap the model picker (top right) — free GPT-6 Luna, Atlas built-in (offline), or Gemini with your own free key (Settings)",
+      "• AI models: tap the model picker (top right) — Atlas built-in (offline) or Gemini with your own free key (Settings)",
       "• Learn from you: \"my name is …\", \"remember that …\", or teach me \"a zorblax is a tiny robot\"",
       "• Notes: \"take a note …\", \"read my notes\", \"delete note 2\" (saved on this device)",
       "• In the full Atlas app: \"open YouTube\", \"open Wi-Fi settings\", \"turn up the volume\",",
@@ -926,7 +932,7 @@ async function answer(rawText) {
   return "I don't know that one yet — I searched the web and couldn't find a clear answer, " +
     "and I'd rather say so than make something up. " +
     "You can teach me (\"a zorblax is a tiny robot\"), ask me to define a word, " +
-    "show me a photo, ask me to generate an image, or try asking it a different way.";
+    "show me a photo, or try asking it a different way.";
 }
 
 /* ---------- views & sidebar ---------- */
@@ -1370,8 +1376,8 @@ async function renderMessages() {
   if (!chat.messages.length) {
     const greet = chat.id === 'main'
       ? (profile.name
-          ? `Welcome back, ${profile.name}! Ask me anything, show me a photo, or ask me to generate an image.`
-          : "Hey! I'm Atlas AI. Ask me questions, upload a photo, ask me to generate an image, or tap the mic and talk to me. " +
+          ? `Welcome back, ${profile.name}! Ask me anything or show me a photo.`
+          : "Hey! I'm Atlas AI. Ask me questions, upload a photo, tap the mic and talk to me. " +
             "Tell me your name (\"my name is …\") and I'll remember you on this device.")
       : "New side chat — what's this one about? I'll name it after the first thing we talk about.";
     const div = document.createElement('div');
@@ -1383,13 +1389,7 @@ async function renderMessages() {
   $('#chips').style.display = chat.messages.length ? 'none' : 'flex';
   chatEl.scrollTop = chatEl.scrollHeight;
 }
-/* ---------- voice output: most natural device voice ----------
-   Pollinations' realistic TTS (gen.pollinations.ai/audio, OpenAI-style
-   voices like nova) was curl-verified 2026-12-11 to require an API key
-   for any new text (401 anonymous; only previously cached audio plays),
-   and text.pollinations.ai has no audio model. So spoken replies use
-   speechSynthesis with best-voice selection: prefer natural/neural and
-   Google US English voices over robotic defaults. */
+/* ---------- voice output: most natural device voice via speechSynthesis ---------- */
 let suppressSpeak = false; // true while Atlas Live speaks the reply itself
 function cleanForSpeech(text) {
   let t = String(text || '');
@@ -1489,86 +1489,29 @@ function typingBubble() {
   return div;
 }
 
-/* ---------- image generation (free Pollinations service) ---------- */
+/* ---------- image generation: unavailable (built-in only) ---------- */
 function imageGenPrompt(text) {
   const m = text.match(/^(?:please\s+)?(?:generate|create|make|draw|paint|design)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:image|picture|photo|drawing|artwork|art|illustration)\s+(?:of\s+|showing\s+|with\s+)?(.+)$/i)
     || text.match(/^draw\s+(?:me\s+)?(?:an?\s+|the\s+)?(.+)$/i);
   return m ? m[1].replace(/[.!]$/, '').trim() : null;
 }
-/* Image models: curl-verified 2026-12-11, Pollinations' anonymous tier
-   offers exactly ONE image model, "sana" (GET /models -> ["sana"]).
-   Asking for flux/turbo silently returns Sana images, so those are NOT
-   offered as fake choices. The picker is honest Sana quality options. */
-const IMAGE_MODELS = [
-  { id: 'sana', label: 'Sana (free) · best quality', size: 1024, enhance: false,
-    desc: 'The free Pollinations image model at full 1024×1024' },
-  { id: 'sana-fast', label: 'Sana Fast (free)', size: 640, enhance: false,
-    desc: 'Same model, smaller 640×640 image, usually quicker' },
-  { id: 'sana-enhance', label: 'Sana · enhanced prompt (free)', size: 1024, enhance: true,
-    desc: 'Same model, with AI prompt enhancement for short prompts' }
-];
-function currentImageModel() {
-  return IMAGE_MODELS.find(m => m.id === profile.imageModel) || IMAGE_MODELS[0];
-}
+const IMAGE_MODELS = [];
+function currentImageModel() { return null; }
 async function generateImage(chat, prompt) {
-  const typing = typingBubble();
-  const im = currentImageModel();
-  const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) +
-              '?width=' + im.size + '&height=' + im.size +
-              '&model=sana&nologo=true' + (im.enhance ? '&enhance=true' : '') +
-              '&seed=' + Math.floor(Math.random() * 1e9);
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-    const res = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error('image service ' + res.status);
-    const blob = await res.blob();
-    if (!blob.type.startsWith('image/') || blob.size < 1000) throw new Error('not an image');
-    const name = 'atlas-image-' + norm(prompt).replace(/^(a|an|the)\s+/, '').replace(/\s+/g, '-').slice(0, 36) + '.jpg';
-    const rec = await saveFileRecord(name, blob, 'created');
-    typing.remove();
-    const msg = { role: 'bot', text: `Here's "${prompt}".`,
-                  fileId: rec.id,
-                  note: 'Generated with ' + im.label + ' via Pollinations. Saved to Files.' };
-    pushMessage(chat, msg);
-    if (chat.id === chatState.activeId) await renderMessage(msg);
-    speak('Here is your image of ' + prompt);
-    return msg;
-  } catch (e) {
-    typing.remove();
-    const msg = { role: 'bot',
-      text: "I couldn't generate that image — the free image service didn't respond " +
-            "(free images are about 1 every 45 seconds). " +
-            "Check your internet connection and try again in a moment." };
-    pushMessage(chat, msg);
-    if (chat.id === chatState.activeId) await renderMessage(msg);
-    return msg;
-  }
+  const msg = { role: 'bot',
+    text: "Image generation isn't available anymore — Atlas now uses only its built-in thinking, " +
+          "so I can't draw \"" + prompt + "\". I can still describe it, label photos you upload, " +
+          "and help with drawings in the Library." };
+  pushMessage(chat, msg);
+  if (chat.id === chatState.activeId) await renderMessage(msg);
+  return msg;
 }
 
 
-/* ---------- AI models: Atlas built-in + free Pollinations models ----------
-   Pollinations' anonymous Classic API currently offers ONE free model,
-   "openai-fast" (described by Pollinations as GPT-6 Luna). The Coder and
-   Creative entries are that same model with task-tuned instructions —
-   labeled as such, never as a different model. Free limits apply
-   (about 1 reply every 45 seconds, 100 replies/day per connection). */
+/* ---------- AI models: Atlas built-in (+ optional Gemini BYOK) ---------- */
 const MODELS = [
   { id: 'atlas', label: 'Atlas (built-in)',
-    desc: 'Built-in brain · works offline · dictionary, learning, Wikipedia' },
-  { id: 'luna', label: 'GPT-6 Luna (free)', apiModel: 'openai-fast',
-    desc: 'Free AI model via Pollinations · needs internet · smarter answers',
-    system: 'You are Atlas AI, a friendly, helpful assistant inside the Atlas AI website. ' +
-      'Answer clearly and concisely. Put code in fenced code blocks.' },
-  { id: 'luna-coder', label: 'GPT-6 Luna · Coder (free)', apiModel: 'openai-fast',
-    desc: 'Same free model, tuned for coding help',
-    system: 'You are Atlas AI in Coder mode, an expert programming assistant inside the Atlas AI website. ' +
-      'Give working code in fenced code blocks with the language name, explain briefly, and keep answers practical.' },
-  { id: 'luna-creative', label: 'GPT-6 Luna · Creative (free)', apiModel: 'openai-fast',
-    desc: 'Same free model, tuned for stories and ideas',
-    system: 'You are Atlas AI in Creative mode, an imaginative writing partner inside the Atlas AI website. ' +
-      'Help with stories, poems, names, and ideas. Be vivid, fun, and encouraging.' }
+    desc: 'Built-in brain · works offline · dictionary, learning, Wikipedia' }
 ];
 const GEMINI_MODEL = { id: 'gemini', label: 'Gemini Flash (your free key)',
   desc: 'Google Gemini with your own free AI Studio key · smartest · sees photos',
@@ -1577,16 +1520,16 @@ const GEMINI_MODEL = { id: 'gemini', label: 'Gemini Flash (your free key)',
 function availableModels() {
   return getGeminiKey() ? [GEMINI_MODEL, ...MODELS] : MODELS;
 }
-function smartestModelId() { return getGeminiKey() ? 'gemini' : 'luna'; }
+function smartestModelId() { return getGeminiKey() ? 'gemini' : 'atlas'; }
 function resolveDefaultModelId() {
   const d = profile.defaultModel || 'auto';
   if (d === 'auto') return smartestModelId();
-  if (d === 'gemini' && !getGeminiKey()) return 'luna';
+  if (d === 'gemini' && !getGeminiKey()) return 'atlas';
   return availableModels().some(m => m.id === d) ? d : smartestModelId();
 }
 function currentModel(chat) {
   let id = (chat && chat.model) || profile.model || resolveDefaultModelId();
-  if (id === 'gemini' && !getGeminiKey()) id = 'luna';
+  if (id === 'gemini' && !getGeminiKey()) id = 'atlas';
   return availableModels().find(m => m.id === id) ||
          availableModels().find(m => m.id === smartestModelId());
 }
@@ -1625,12 +1568,9 @@ function paintModelPicker() {
   const foot = document.createElement('div');
   foot.className = 'model-foot';
   foot.textContent = getGeminiKey()
-    ? 'Gemini uses your own free key (Settings). GPT-6 Luna is free via Pollinations ' +
-      '(about 1 reply every 45 seconds). Atlas built-in always works, even offline.'
-    : 'Free models run through Pollinations and need internet. ' +
-      'Free limit: about 1 reply every 45 seconds (100/day per connection). ' +
-      'Add a free Gemini key in Settings for the smartest model. ' +
-      'Atlas built-in always works, even offline.';
+    ? 'Gemini uses your own free key (Settings). Atlas built-in always works, even offline.'
+    : 'Atlas uses its built-in thinking and always works, even offline. ' +
+      'Add a free Gemini key in Settings if you want that model too.';
   menu.appendChild(foot);
 }
 function closeModelMenu() {
@@ -1648,70 +1588,6 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#modelWrap')) closeModelMenu();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModelMenu(); });
-
-async function freeModelAnswer(chat, text, model) {
-  const typing = typingBubble();
-  try {
-    let system = model.system;
-    if (profile.name) system += ` The user's name is ${profile.name}.`;
-    if (profile.facts.length)
-      system += ' Things to remember about the user: ' + profile.facts.join('; ') + '.';
-    const history = chat.messages
-      .filter(m => m.text && (m.role === 'user' || m.role === 'bot'))
-      .slice(-12)
-      .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant',
-                   content: String(m.text).slice(0, 4000) }));
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90000);
-    let res;
-    try {
-      res = await fetch('https://text.pollinations.ai/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: model.apiModel,
-          messages: [{ role: 'system', content: system }, ...history] }),
-        signal: ctrl.signal
-      });
-    } finally { clearTimeout(timer); }
-    const raw = await res.text();
-    let data = null;
-    try { data = JSON.parse(raw); } catch (e) {}
-    if (!res.ok) {
-      const detail = (data && data.error && data.error.message) || raw || '';
-      const err = new Error(detail || ('model service ' + res.status));
-      err.status = res.status;
-      throw err;
-    }
-    let content = '';
-    if (data && Array.isArray(data.choices) && data.choices.length) {
-      const c = data.choices[0];
-      content = (c.message && c.message.content) || c.text || '';
-    } else if (data && typeof data.response === 'string') content = data.response;
-    else if (typeof raw === 'string' && raw.trim() && !data) content = raw;
-    content = String(content || '').trim();
-    if (!content) throw new Error('empty reply');
-    const msg = { role: 'bot', text: content, model: model.label };
-    attachCode(msg, content);
-    typing.remove();
-    pushMessage(chat, msg);
-    if (chat.id === chatState.activeId) await renderMessage(msg);
-    speak(content);
-    return msg;
-  } catch (e) {
-    typing.remove();
-    const limited = e && (e.status === 402 || e.status === 429 ||
-      /free limit|rate limit|too many/i.test(e.message || ''));
-    const msg = { role: 'bot', model: model.label, retryText: text,
-      text: limited
-        ? 'The free model hit its limit — free replies are about 1 every 45 seconds ' +
-          '(100 a day per connection). Wait a little and try again, or let Atlas built-in answer now.'
-        : "I couldn't reach the free model service. Check your internet connection and try again, " +
-          'or let Atlas built-in answer now.' };
-    pushMessage(chat, msg);
-    if (chat.id === chatState.activeId) await renderMessage(msg);
-    return msg;
-  }
-}
 
 function attachCode(msg, content) {
   const codeMatch = String(content).match(/```(\w*)\n([\s\S]*?)```/);
@@ -2159,8 +2035,6 @@ async function send(text) {
       botMsg = await generateImage(chat, prompt);
     } else if (!learning && currentModel(chat).id === 'gemini') {
       botMsg = await geminiAnswer(chat, text, currentModel(chat));
-    } else if (!learning && currentModel(chat).id !== 'atlas') {
-      botMsg = await freeModelAnswer(chat, text, currentModel(chat));
     } else {
       const typing = typingBubble();
       const reply = await answer(text);
@@ -2201,14 +2075,6 @@ function autoGrow() {
 inputEl.addEventListener('input', autoGrow);
 document.querySelectorAll('.chip').forEach(c =>
   c.addEventListener('click', () => send(c.textContent)));
-$('#imageGenBtn').addEventListener('click', () => {
-  const v = inputEl.value.trim();
-  if (v) { inputEl.value = ''; autoGrow(); send('Generate an image of ' + v); }
-  else {
-    inputEl.value = 'Generate an image of ';
-    inputEl.focus(); autoGrow();
-  }
-});
 
 /* ---------- voice ---------- */
 const voiceBtn = $('#voiceToggle');
@@ -2767,7 +2633,7 @@ const IDEA_TEMPLATES = [
   t => `Create a poster or infographic explaining ${t} to a friend.`,
   t => `Code a small simulation or animation inspired by ${t}.`,
   t => `Start a side chat here and plan a ${t} project step by step.`,
-  t => `Generate an image of ${t} in a style you invent, then build a story around it.`,
+  t => `Describe ${t} in a style you invent, then build a story around it.`,
   t => `Make a trivia challenge: 10 hard questions about ${t}.`
 ];
 function projectIdeas(topic) {
@@ -2886,7 +2752,7 @@ async function renderFiles() {
   card.className = 'card';
   if (!files.length) {
     card.innerHTML = '<p class="empty">No files yet. Upload a photo or file in chat, ' +
-      'generate an image, or ask Atlas to write code and save it — it will show up here.</p>';
+      'ask Atlas to write code and save it — it will show up here.</p>';
     body.appendChild(card);
     return;
   }
@@ -3000,7 +2866,7 @@ function renderSettings() {
   /* models */
   const models = card('AI models');
   const defRow = row(models, 'Default model for new chats',
-    '“Smartest available” picks Gemini when you have added a free key, otherwise free GPT-6 Luna.');
+    '“Smartest available” picks Gemini when you have added a free key, otherwise Atlas built-in.');
   const defSel = document.createElement('select');
   defSel.id = 'setDefaultModel'; defSel.setAttribute('aria-label', 'Default model for new chats');
   const defOptions = [{ id: 'auto', label: 'Smartest available (recommended)' },
@@ -3046,21 +2912,8 @@ function renderSettings() {
     'it is never put in export files and is sent only to Google.</li></ol>';
   models.appendChild(how);
 
-  const imgRow = row(models, 'Image generation model',
-    'Pollinations\' free tier currently offers one image model, Sana — ' +
-    'asking for Flux/Turbo silently returns Sana, so those are not fake-listed here.');
-  const imgSel = document.createElement('select');
-  imgSel.id = 'setImageModel'; imgSel.setAttribute('aria-label', 'Image generation model');
-  for (const m of IMAGE_MODELS) {
-    const o = document.createElement('option');
-    o.value = m.id; o.textContent = m.label;
-    if (currentImageModel().id === m.id) o.selected = true;
-    imgSel.appendChild(o);
-  }
-  imgSel.addEventListener('change', () => {
-    profile.imageModel = imgSel.value; saveProfile();
-  });
-  imgRow.appendChild(imgSel);
+  row(models, 'Image generation',
+    'Unavailable — Atlas uses only its built-in thinking now. Photo labeling still works.');
 
   /* voice */
   const voice = card('Voice');
@@ -3277,8 +3130,8 @@ async function clearAllData() {
     document.cookie = 'atlasAIName=;max-age=0;path=/;SameSite=Lax';
   } catch (e) {}
   for (const f of await fileStore.list()) await fileStore.remove(f.id);
-  profile = { name: '', voice: false, model: 'luna', defaultModel: 'auto',
-              imageModel: 'sana', learned: {}, webLearned: {}, facts: [] };
+  profile = { name: '', voice: false, model: 'atlas', defaultModel: 'auto',
+              imageModel: '', learned: {}, webLearned: {}, facts: [] };
   chatState = { activeId: 'main', chats: [{ id: 'main', title: 'Main chat',
     created: Date.now(), updated: Date.now(), messages: [] }] };
   saveProfile(); saveChats(); paintVoice(); paintModelPicker();
@@ -3315,9 +3168,14 @@ async function importData(data) {
   if (data.profile && typeof data.profile === 'object') {
     const imported = { ...data.profile };
     delete imported.geminiKey; delete imported.apiKey; delete imported.key;
-    profile = Object.assign({ name: '', voice: false, model: 'luna', defaultModel: 'auto',
-      imageModel: 'sana', learned: {}, webLearned: {}, facts: [] }, imported);
+    profile = Object.assign({ name: '', voice: false, model: 'atlas', defaultModel: 'auto',
+      imageModel: '', learned: {}, webLearned: {}, facts: [] }, imported);
     if (profile.defaultModel === 'gemini' && !getGeminiKey()) profile.defaultModel = 'auto';
+    if (profile.model && profile.model !== 'atlas' && profile.model !== 'gemini') profile.model = 'atlas';
+    if (profile.defaultModel && !['auto','atlas','gemini'].includes(profile.defaultModel)) profile.defaultModel = 'auto';
+    delete profile.imageModel;
+    for (const c of (Array.isArray(data.chats) ? data.chats : []))
+      if (c && c.model && c.model !== 'atlas' && c.model !== 'gemini') c.model = 'atlas';
     saveProfile(); paintVoice(); paintModelPicker();
   }
   chatState = { activeId: 'main', chats: data.chats.map(c => ({
@@ -3651,7 +3509,7 @@ window.__atlas = {
   answer, profile: () => profile, ready: dataReady,
   chats: () => chatState, newSideChat, switchChat, deleteChat,
   send, generateImage, imageGenPrompt,
-  MODELS, currentModel, setModel, freeModelAnswer, paintModelPicker,
+  MODELS, currentModel, setModel, paintModelPicker,
   openLive, closeLive, liveState: () => live.state, live,
   cleanForSpeech, pickBestVoice, speakText, stopSpeaking,
   deleteMessage, copyMessage, rollbackLearning,
